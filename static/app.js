@@ -1,0 +1,459 @@
+const paths = {
+ user:'<circle cx="12" cy="7" r="4"/><path d="M4 21v-2a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v2z"/>',
+ team:'<circle cx="9" cy="7" r="4"/><path d="M2 21v-2a6 6 0 0 1 6-6h2a6 6 0 0 1 6 6v2M17 3a4 4 0 0 1 0 8m1 3a6 6 0 0 1 4 6v1"/>',
+ clock:'<circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/>',
+ folder:'<path d="M3 5h7l2 2h9v13H3z"/>',
+ chart:'<path d="M4 20v-7h4v7m2 0V4h4v16m2 0V9h4v11z"/>',
+ check:'<circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/>',
+ bell:'<path d="M10 20a2 2 0 0 0 4 0M4 17h16l-2-3V9a6 6 0 0 0-12 0v5zM12 1v2"/>',
+ down:'<path d="m6 9 6 6 6-6"/>', left:'<path d="m15 5-7 7 7 7"/>', right:'<path d="m9 5 7 7-7 7"/>',
+ calendar:'<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v5m10-5v5M3 10h18m-13 5h2"/>',
+ pencil:'<path d="m4 16-1 5 5-1L21 7l-4-4zM14 6l4 4"/>',
+ building:'<path d="M3 21V8h5V4h8v8h5v9zM8 8v13m8-9v9m-5-13h2m-2 4h2m-2 4h2"/>',
+ trash:'<path d="M3 6h18M9 6V3h6v3m4 0-1 15H6L5 6m5 4v7m4-7v7"/>',
+ send:'<path d="m22 2-7 20-4-9-9-4zM11 13 22 2"/>',
+ save:'<path d="M4 3h14l3 3v15H3V3zm3 0v6h10V3M7 21v-8h10v8"/>',
+ lock:'<rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 2v5"/>',
+ target:'<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><path d="m12 12 8-8m-4 0h4v4"/>',
+ export:'<path d="M12 2v13m-5-5 5 5 5-5M4 15v6h16v-6"/>',
+ layers:'<path d="m12 3 9 5-9 5-9-5zM3 12l9 5 9-5M3 16l9 5 9-5"/>',
+ grid:'<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M3 15h18M9 3v18M15 3v18"/>',
+ search:'<circle cx="10" cy="10" r="6"/><path d="m15 15 6 6"/>',
+ info:'<circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-9v1"/>',
+ close:'<path d="m6 6 12 12M6 18 18 6"/>',
+ heart:'<path d="M12 21 4 13a5 5 0 0 1 8-6 5 5 0 0 1 8 6z"/>',
+ study:'<path d="m2 8 10-5 10 5-10 5zM6 10v7a12 12 0 0 0 12 0v-7m4-2v8"/>',
+ code:'<path d="m8 6-6 6 6 6m8-12 6 6-6 6m-3-15-2 18"/>'
+};
+const icon = name => `<svg class="ico" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${paths[name] || paths.info}</svg>`;
+const roundIcon = (name,tone='') => `<span class="round ${tone}">${icon(name)}</span>`;
+const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const num = (value, digits=1) => Number(value).toLocaleString('it-IT',{minimumFractionDigits:digits,maximumFractionDigits:digits});
+const euro = value => Number(value).toLocaleString('it-IT',{style:'currency',currency:'EUR'});
+const canonical = value => Math.round(value*100)/100;
+const projectHours = item => canonical(Object.values(item?.projects || {}).reduce((a,b)=>a+b,0));
+const sum = item => canonical(projectHours(item)+(item?.activities || []).reduce((a,b)=>a+b,0));
+const ratio = (item, expected) => expected ? projectHours(item)/expected*100 : 0;
+const projectLabel = project => `${project.client} – ${project.name}`;
+const firstName = () => data.actor.name.split(' ').filter(Boolean).slice(0,2).map(s=>s[0]).join('').toUpperCase();
+const blank = () => ({projects:{},activities:[0,0,0,0,0,0],note:''});
+const rowIcons = ['calendar','clock','heart','folder','study','code'];
+const root = document.querySelector('#app');
+const dialog = document.querySelector('#dialog');
+const toast = document.querySelector('#toast');
+const months = ['gennaio','febbraio','marzo','aprile','maggio','giugno','luglio','agosto','settembre','ottobre','novembre','dicembre'];
+let data, catalogue, page, period, rows=[], activity=[], note='', matrix={}, selectedTab='edit';
+let resourceFilter='', clientFilter='', projectFilter='', search='', statusFilter='', sortKey='client', sortDirection=1;
+let accountOpen=false, toastTimer, dialogueAction, busy=false;
+
+async function api(path, body) {
+ const resp = await fetch(path, body===undefined ? undefined : {method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':data.csrf},body:JSON.stringify(body)});
+ const payload = await resp.json().catch(()=>({error:'Risposta del server non disponibile.'}));
+ if (!resp.ok) throw Object.assign(new Error(payload.error || 'Operazione non riuscita.'), {status:resp.status});
+ return payload;
+}
+function message(text) {
+ toast.textContent=text;
+ clearTimeout(toastTimer);
+ toastTimer=setTimeout(()=>{toast.textContent='';},4400);
+}
+function hydrate() {
+ period=data.period;
+ const item=data.people[0]?.record.submitted || data.people[0]?.record.draft || blank();
+ rows=Object.entries(item.projects).map(([id,hours])=>({id,hours}));
+ activity=[...item.activities];
+ note=item.note;
+ matrix=Object.fromEntries(data.people.filter(p=>p.record.submitted).map(p=>
+  [p.id,structuredClone(p.record.validated || p.simulation || p.record.submitted)]));
+}
+async function load(requested=period, nextPage=page) {
+ data=await api('/api/period'+(requested?`?p=${requested}`:''));
+ hydrate();
+ page=nextPage || (data.actor.role==='manager'?'hours':'timesheet');
+ if (page==='catalogue' || data.actor.role==='manager') catalogue=await api('/api/catalogue');
+ render();
+}
+async function save(action, params, success, reset=true) {
+ if(busy) return false;
+ busy=true;
+ try{
+  data=await api(`/api/period?p=${period}`,{action,rev:data.rev,...params});
+  if(reset) hydrate();
+  render();
+  if(success) message(success);
+  return true;
+ }catch(error){message(error.message);return false;}
+ finally{busy=false;}
+}
+function changePeriod(value) { load(value).catch(error=>message(error.message)); }
+function periodText(value) {
+ const [y,m,h]=value.split('-').map(Number);
+ return `${h===1?'1 – 15':`16 – ${new Date(y,m,0).getDate()}`} ${months[m-1]} ${y}`;
+}
+function shift(value, steps) {
+ const [y,m,h]=value.split('-').map(Number);
+ const ordinal=y*24+(m-1)*2+h-1+steps;
+ return `${Math.floor(ordinal/24)}-${String(Math.floor(ordinal%24/2)+1).padStart(2,'0')}-${ordinal%2+1}`;
+}
+const btn=(label,action,{style='',i='',extra='',disabled=false}={})=>`<button type="button" class="btn ${style}" data-action="${action}" ${extra} ${disabled?'disabled':''}>${i?icon(i):''}${label}</button>`;
+function select(label,name,options,selected,i='layers') {
+ return `<label class="filter">${icon(i)}<select aria-label="${label}" data-filter="${name}">${options.map(([value,text])=>`<option value="${esc(value)}" ${value===selected?'selected':''}>${esc(text)}</option>`).join('')}</select></label>`;
+}
+function periodControl() {
+ const options=Array.from({length:49},(_,i)=>shift(period,i-24));
+ return `<div class="period"><button data-action="prev" aria-label="Quindicina precedente">${icon('left')}</button>${icon('calendar')}
+ <select aria-label="Quindicina" data-filter="period">${options.map(p=>`<option value="${p}" ${p===period?'selected':''}>${periodText(p)}</option>`).join('')}</select>
+ <button data-action="next" aria-label="Quindicina successiva">${icon('right')}</button></div>`;
+}
+const titles = {
+ timesheet:['','Inserisci le ore della quindicina e monitora le ore validate dal tuo manager.'],
+ projects:['Progetti','I progetti a cui hai lavorato e il totale delle ore erogate.'],
+ hours:['Ore Risorse','Panoramica delle ore validate per risorsa nel periodo selezionato.'],
+ sim:['Le mie SIM','Panoramica delle SIM del tuo team e ore proposte dalle risorse.'],
+ matrix:['Simulatore mese','Simula e modifica la distribuzione delle ore per progetto e risorsa, e poi riporta i dati nelle SIM.'],
+ catalogue:['Anagrafica','Gestisci risorse, progetti e assegnazioni.'],
+ settings:['Calendario lavorativo','Configura le festività annuali e il costo di segreteria per anno fiscale.']
+};
+function render() {
+ const manager=data.actor.role==='manager';
+ const nav=manager ? [['hours','Ore Risorse','team'],['sim','Le mie SIM','grid'],['projects','Progetti','folder'],['matrix','Simulatore mese','chart'],['catalogue','Anagrafica','building'],['settings','Calendario','calendar']]
+  : [['timesheet','Le mie ore','clock'],['projects','Progetti','folder']];
+ const [title,subtitle]=titles[page];
+ const views={timesheet,projects,hours:hoursView,sim:simView,matrix:matrixView,catalogue:catalogueView,settings:settingsView};
+ root.innerHTML=`<aside class="sidebar"><div class="brand"><img src="/static/logo.png" alt="KPMG"><strong>KPMG Allocate Tool</strong></div>
+ <nav class="nav" aria-label="Navigazione principale">${nav.map(([key,label,i])=>`<button data-nav="${key}" ${page===key?'class="active" aria-current="page"':''}>${icon(i)}${label}</button>`).join('')}</nav></aside>
+ <main class="main"><header class="hero"><div class="eyebrow">GESTIONE RISORSE E ORE</div><h1>${esc(title || data.actor.name)}</h1><p>${subtitle}</p>
+ <div class="account"><button data-action="notifications" class="bell" aria-label="Notifiche">${icon('bell')}</button><button data-action="account" aria-expanded="${accountOpen}" aria-label="Profilo"><span class="avatar">${esc(firstName())}</span>${icon('down')}</button>
+ ${accountOpen?`<div class="account-menu"><b>${esc(data.actor.name)}</b><button data-action="logout">Esci</button></div>`:''}</div></header>
+ <div class="content">${views[page]()}</div></main>`;
+ root.setAttribute('aria-busy','false');
+}
+function editItem() {
+ return {projects:Object.fromEntries(rows.filter(r=>r.id).map(r=>[r.id,r.hours])),activities:activity,note};
+}
+function statusBadge(text, tone, i) {return `<span class="badge ${tone}">${i?icon(i):''}${text}</span>`;}
+function donut(value) {
+ return value===null?'—':`<span class="donut" style="--pct:${Math.min(100,Math.max(0,value))}%"><span>${num(value)}%</span></span>`;
+}
+function validatedStrip(item, expected) {
+ return `<div class="strip validated-strip"><div><strong>${item?`${num(sum(item))} h`:'—'}</strong><small>Ore validate</small></div>
+ <div>${donut(item?ratio(item,expected):null)}</div><div><b>Chargeability ${icon('info')}</b><br><small>Ore su progetti / attese (${num(expected,0)})</small></div></div>`;
+}
+function summaryRows(item,visibleProjects=data.projects, compact=false) {
+ const list=Object.entries(item?.projects || {}).filter(([id])=>visibleProjects.some(p=>p.id===id));
+ const renderRow=(i,label,code,value)=>`<div class="read-row"><span class="row-icon">${icon(i)}</span><span>${esc(label)}</span>${code?`<span class="code">${esc(code)}</span>`:'<span></span>'}<span>${value===null?'—':num(value)+' h'}</span></div>`;
+ return `<h3 class="section-head">${icon('building')} Progetti (Chargeable)<span>${item?num(list.reduce((value,[,h])=>value+h,0))+' h':''}</span></h3>
+ ${list.length?list.map(([id,h])=>{const p=visibleProjects.find(p=>p.id===id);return renderRow('building',projectLabel(p),data.actor.role==='manager'?p.code:p.user_code,h);}).join(''):renderRow('building','—','—',null)+(item?'':renderRow('building','—','—',null))}
+ <h3 class="section-head">${icon('user')} Attività non chargeable<span>${item?num(sum(item)-projectHours(item))+' h':''}</span></h3>
+ ${data.activities.map((name,i)=>compact && item && !item.activities[i]?'':renderRow(rowIcons[i],name,'',item?item.activities[i]:null)).join('')}`;
+}
+function entryStats(expected) {
+ const item=editItem(), delta=canonical(sum(item)-expected);
+ return `<div><small>Totale ore</small><strong>${num(sum(item))}</strong></div>
+ <div><small>Chargeability ${icon('info')}</small><strong>${num(ratio(item,expected))}%</strong></div>
+ <div><small>Scostamento vs attese (${num(expected,0)})</small><strong class="${delta?'negative':'positive'}">${num(delta)}</strong></div>`;
+}
+function timesheet() {
+ const p=data.people[0];
+ if(!p) return '<div class="panel empty">Nessuna scheda associata a questa risorsa.</div>';
+ const submitted=p.record.submitted, validated=p.record.validated;
+ const options=data.projects.filter(project=>!project.closed && project.resources.includes(p.id));
+ return `<div class="toolbar"><div class="tabs" aria-label="Schede ore">
+ <button class="${selectedTab==='edit'?'active':''}" data-action="tab-edit">${icon('pencil')} Inserimento ore</button>
+ <button class="${selectedTab==='validated'?'active':''}" data-action="tab-validated">${icon('check')} Ore validate</button></div>${periodControl()}</div>
+ <div class="columns"><section class="panel" id="entry"><div class="panel-head">${roundIcon('pencil')}<div><h2>Inserimento ore</h2><p>Registra le ore per progetto/cliente e le attività non chargeable.</p></div>
+ ${submitted?statusBadge('INVIATO','ok','check'):statusBadge('DRAFT','draft','save')}</div>
+ <h3 class="section-head">${icon('building')} Ore su progetti (Chargeable) <span>${submitted?'':`<button class="link" data-action="add-row" ${rows.length>=options.length?'disabled':''}>＋ Aggiungi riga</button>`}</span></h3>
+ ${rows.map(({id,hours},index)=>{const chosen=data.projects.find(p=>p.id===id);return `<div class="edit-row">
+ <span class="row-icon">${icon('building')}</span><select aria-label="Progetto riga ${index+1}" data-row="${index}" ${submitted?'disabled':''}>
+ <option value="">Seleziona progetto</option>${[...options,...(chosen&&!options.includes(chosen)?[chosen]:[])].filter(p=>p.id===id||!rows.some(r=>r.id===p.id)).map(p=>`<option value="${p.id}" ${p.id===id?'selected':''}>${esc(projectLabel(p))}</option>`).join('')}</select>
+ <span class="code">${esc(chosen?.user_code || '—')}</span>
+ <input aria-label="Ore progetto riga ${index+1}" data-hours="${index}" type="number" min="0" max="240" step=".01" value="${hours}" ${submitted?'disabled':''}>
+ ${submitted?'<span></span>':`<button class="ghost" data-action="remove-row" data-id="${index}" aria-label="Rimuovi progetto">${icon('trash')}</button>`}</div>`;}).join('')}
+ <h3 class="section-head">${icon('user')} Attività non chargeable</h3>
+ ${data.activities.map((name,i)=>`<label class="edit-row activity"><span class="row-icon">${icon(rowIcons[i])}</span><span>${esc(name)}</span><input aria-label="Ore ${esc(name)}" type="number" min="0" max="240" step=".01" data-activity="${i}" value="${activity[i]}" ${submitted?'disabled':''}><span></span></label>`).join('')}
+ <div class="strip" id="entry-stats">${entryStats(p.expected)}</div>
+ <label class="note">Note (opzionale)<textarea id="note" rows="1" maxlength="500" placeholder="Inserisci eventuali note per il tuo manager…" ${submitted?'disabled':''}>${esc(note)}</textarea></label><span class="note-count" id="note-count">${note.length} / 500</span>
+ <div class="actions"><span class="start">${btn('Svuota','clear',{style:'neutral',i:'trash',disabled:!!submitted})}</span>${btn('Salva bozza','save',{style:'outline',i:'save',disabled:!!submitted})}${btn('Invia al manager','submit',{i:'send',disabled:!!submitted})}</div></section>
+ <section class="panel" id="validated"><div class="panel-head">${roundIcon(validated?'check':'clock',validated?'green':'amber')}<div><h2>Ore validate dal manager</h2><p>Ore approvate e consolidate per la quindicina.</p></div>
+ ${validated?statusBadge('VALIDATO','ok','check'):statusBadge('Sola lettura','','lock')}</div>
+ ${validatedStrip(validated,p.expected)}${summaryRows(validated)}${validated?`<p class="hint">Target ${num(p.target)}% · ${ratio(validated,p.expected)>=p.target?'Raggiunto':'Da verificare'}</p>`:''}</section></div>`;
+}
+function projects() {
+ const filtered=data.projects.filter(p=>[p.client,p.name,p.code,p.user_code].join(' ').toLowerCase().includes(search.toLowerCase()) &&
+ (!statusFilter || (p.closed?'closed':'open')===statusFilter)).sort((a,b)=>
+ sortDirection*(sortKey==='hours'?a.hours-b.hours:sortKey==='closed'?Number(a.closed)-Number(b.closed):String(a[sortKey]||'').localeCompare(String(b[sortKey]||''),'it')));
+ const table=`<table class="table"><thead><tr>${[['client','Cliente – Progetto'],[data.actor.role==='manager'?'code':'user_code','Codice'],['closed','Stato'],['hours','Ore totali erogate']].map(([key,label],i)=>`<th class="${i===3?'numeric':''}" aria-sort="${sortKey===key?(sortDirection===1?'ascending':'descending'):'none'}"><button class="ghost" data-action="sort" data-id="${key}">${label} ${icon('down')}</button></th>`).join('')}</tr></thead>
+ <tbody>${filtered.map(p=>`<tr><td>${icon('building')} &nbsp; <strong>${esc(projectLabel(p))}</strong></td><td><span class="code">${esc(data.actor.role==='manager'?p.code:p.user_code)}</span></td><td>${statusBadge(p.closed?'● Concluso':'● Attivo',p.closed?'':'ok')}</td><td class="numeric"><b>${num(p.hours)} h</b></td></tr>`).join('')}</tbody></table>${filtered.length?'':'<p class="empty">Nessun progetto corrispondente.</p>'}`;
+ return `<section class="panel budget"><div class="toolbar"><label class="search">${icon('search')}<input id="search" type="search" aria-label="Cerca progetto" placeholder="Cerca progetto..." value="${esc(search)}"></label>
+ ${select('Stato progetto','status',[['','Tutti i progetti'],['open','Attivi'],['closed','Conclusi']],statusFilter,'layers')}</div><div id="project-results" class="table-wrap">${table}</div></section>`;
+}
+function metric(label, value, i,tone='',detail='') {
+ return `<div class="metric">${roundIcon(i,tone)}<div><p>${label}</p><strong class="${tone==='green'?'positive':''}">${value}</strong>${detail?`<small>${detail}</small>`:''}</div></div>`;
+}
+function clientOptions(){return [['','Tutti i clienti'],...[...new Set(data.projects.map(p=>p.client))].sort().map(c=>[c,c])];}
+function hoursView() {
+ const available=data.projects.filter(p=>!clientFilter||p.client===clientFilter);
+ const people=data.people.filter(p=>(!resourceFilter||resourceFilter===p.id)&&(!clientFilter||available.some(project=>
+  [p.record.submitted,p.record.validated].some(item=>item?.projects[project.id]>0))));
+ const validated=people.filter(p=>p.record.validated), totalExpected=people.reduce((a,p)=>a+p.expected,0);
+ const chargeable=validated.reduce((a,p)=>a+projectHours(p.record.validated),0);
+ const denominator=validated.reduce((a,p)=>a+p.expected,0);
+ return `<div class="toolbar">${periodControl()}<div class="filters">${select('Risorsa','resource',[['','Tutte le risorse'],...data.people.map(p=>[p.id,p.name])],resourceFilter,'user')}${select('Cliente','client',clientOptions(),clientFilter)}
+ ${btn('Esporta','export',{style:'outline',i:'export'})}</div></div>
+ <div class="metrics">${metric('Risorse del team',people.length,'team')}${metric('Ore totali (attese)',num(totalExpected,0)+' h','clock','amber')}${metric('Ore validate',num(validated.reduce((a,p)=>a+sum(p.record.validated),0),0)+' h','check','green')}${metric('Chargeability media',denominator?num(chargeable/denominator*100)+'%':'—','target')}</div>
+ <div class="cards">${people.map(p=>`<section class="panel card"><div class="panel-head">${roundIcon('user')}<h2>${esc(p.name)}</h2>${p.record.validated?statusBadge('VALIDATO','ok','check'):p.record.submitted?statusBadge('INVIATO','draft','clock'):statusBadge('IN COMPILAZIONE','','clock')}</div>
+ ${validatedStrip(p.record.validated,p.expected)}${summaryRows(p.record.validated,available,true)}
+ <div class="inline-target"><label>Target <input type="number" data-target="${p.id}" aria-label="Target ${esc(p.name)}" min="0" max="100" step=".01" value="${p.target}" ${p.record.validated?'disabled':''}> %</label>
+ ${p.record.validated?statusBadge(ratio(p.record.validated,p.expected)>=p.target?'Raggiunto':'Da verificare',ratio(p.record.validated,p.expected)>=p.target?'ok':'bad'):`<button class="link" data-action="target" data-id="${p.id}">Salva</button>`}</div></section>`).join('') || '<p class="empty">Nessuna risorsa corrispondente.</p>'}</div>
+ <section class="panel compare"><h2>Confronto ore per risorsa</h2><div class="table-wrap"><table class="table"><thead><tr><th>Risorsa</th><th>Ore inviate</th><th>Ore validate</th><th>Scostamento</th><th>Dettaglio</th></tr></thead><tbody>
+ ${people.map(p=>`<tr><td><b>${esc(p.name)}</b></td><td>${p.record.submitted?num(sum(p.record.submitted))+' h':'—'}</td><td>${p.record.validated?num(sum(p.record.validated))+' h':'—'}</td><td>${p.record.validated?num(sum(p.record.validated)-sum(p.record.submitted))+' h':'—'}</td><td><button class="link" data-action="comparison" data-id="${p.id}" ${p.record.submitted?'':'disabled'}>Confronta</button></td></tr>`).join('')}</tbody></table></div></section>`;
+}
+function simView() {
+ const submitted=data.people.filter(p=>p.record.submitted);
+ const total=submitted.reduce((a,p)=>a+sum(p.record.submitted),0);
+ const expected=data.people.reduce((a,p)=>a+p.expected,0);
+ return `<div class="toolbar">${periodControl()}</div>
+ <div class="metrics">${metric('Risorse',data.people.length,'team')}${metric('Ore proposte totali',num(total,0)+' h','clock','amber')}${metric('Ore attese totali',num(expected,0)+' h','target')}${metric('Scostamento',num(total-expected,0)+' h','check',total===expected?'green':'')}</div>
+ <section class="panel"><h2>SIM del tuo team</h2><div class="tiles">${data.people.map(p=>`<div class="person-tile">${roundIcon('user')}<div><h3>${esc(p.name)}</h3><strong>${p.record.submitted?num(sum(p.record.submitted),0)+' h':'—'}</strong></div></div>`).join('')}</div>
+ <div class="actions">${btn('Riporta dati nel simulatore','matrix',{i:'grid',disabled:!submitted.length})}</div></section>`;
+}
+function simulatedProjects() {
+ return data.projects.filter(p=>(!clientFilter||p.client===clientFilter)&&(!projectFilter||p.id===projectFilter));
+}
+function canEdit(p, project) {
+ return !!(p.record.submitted && !p.record.validated &&
+ ((project.resources.includes(p.id)&&!project.closed) || Object.hasOwn(p.record.submitted.projects,project.id)));
+}
+function editable() {
+ return Object.fromEntries(data.people.filter(p=>matrix[p.id] && !p.record.validated).map(p=>[p.id,matrix[p.id]]));
+}
+function budgetRows(){
+ return simulatedProjects().map(p=>{
+  const variable=data.people.filter(person=>!person.record.validated && matrix[person.id])
+   .reduce((acc,person)=>acc+canonical((matrix[person.id].projects[p.id]||0)*(person.rate*p.realization+(data.fee||0))),0);
+  const current=canonical(p.period_cost+variable), overall=canonical(p.prior+current), residual=canonical(p.value-overall);
+  const progress=p.value>0?Math.min(100,overall/p.value*100):overall>0?100:0;
+  return `<tr><td><strong>${esc(p.client)}</strong> · ${esc(p.name)}</td><td><span class="code">${esc(p.code)}</span></td>
+  <td class="numeric">${euro(p.value)}</td><td class="numeric">${euro(p.value-p.prior)}</td><td class="numeric">${euro(current)}</td>
+  <td class="numeric">${euro(overall)}</td><td class="numeric ${residual<0?'negative':'positive'}"><b>${euro(residual)}</b>
+  <div class="bar ${residual<0?'bad':''}" aria-hidden="true"><b style="width:${progress}%"></b></div>${residual<0?'<small>Sforamento</small>':''}</td></tr>`;
+ }).join('');
+}
+function matrixSummary(){
+ return data.people.map(p=>{
+  const entry=matrix[p.id], delta=entry?canonical(sum(entry)-p.expected):null;
+  return `<td class="${delta?'negative':''}" title="Attese ${num(p.expected)} h">${entry?`${num(sum(entry))} h ${delta===0?icon('check'):''}`:'—'}</td>`;
+ }).join('');
+}
+function filteredHours(projectId) {return canonical(Object.values(matrix).reduce((a,item)=>a+(item.projects[projectId]||0),0));}
+function matrixView() {
+ const canSave=Object.keys(editable()).length>0;
+ const projects=simulatedProjects();
+ const unfiltered=!clientFilter&&!projectFilter;
+ return `<div class="toolbar">${periodControl()}<div class="filters">${select('Cliente','client',clientOptions(),clientFilter,'building')}
+ ${select('Progetto','project',[['','Tutti i progetti'],...data.projects.filter(p=>!clientFilter||p.client===clientFilter).map(p=>[p.id,p.name])],projectFilter)}</div></div>
+ <section class="panel"><div class="table-wrap"><table class="table matrix"><thead><tr><th>Cliente – Progetto</th><th>Contratto</th>
+ ${data.people.map(p=>`<th>${icon('user')} ${esc(p.name)}</th>`).join('')}<th>Totale progetto</th></tr></thead><tbody>
+ ${projects.map(p=>`<tr><td>${icon('building')} <strong>${esc(p.client)}</strong> – ${esc(p.name)}</td><td><span class="code">${esc(p.code)}</span></td>
+ ${data.people.map(person=>`<td>${canEdit(person,p)?`<input type="number" aria-label="${esc(person.name+' · '+p.name+' · ore')}" min="0" max="240" step=".01" data-matrix-project="${p.id}" data-person="${person.id}" value="${matrix[person.id].projects[p.id]||0}">`:(matrix[person.id]?.projects[p.id]??'—')}</td>`).join('')}<td><b data-project-total="${p.id}">${num(filteredHours(p.id))} h</b></td></tr>`).join('')}
+ ${unfiltered?data.activities.map((name,i)=>`<tr><td>${icon(rowIcons[i])} ${name}</td><td>—</td>${data.people.map(p=>`<td>${matrix[p.id]&&!p.record.validated?`<input type="number" aria-label="${esc(p.name+' '+name)}" min="0" max="240" step=".01" data-matrix-activity="${i}" data-person="${p.id}" value="${matrix[p.id].activities[i]}">`:(matrix[p.id]?.activities[i]??'—')}</td>`).join('')}<td>—</td></tr>`).join(''):''}
+ </tbody><tfoot><tr><td colspan="2">Totale ore per risorsa (quindicina)</td>${matrixSummary()}<td>${num(Object.values(matrix).reduce((a,item)=>a+sum(item),0))} h</td></tr></tfoot></table></div>
+ <div class="actions"><span class="start"><small>${icon('info')} Il totale di ogni risorsa deve coincidere con le ore attese della quindicina.</small></span>
+ ${btn('Salva bozza','simulate',{style:'outline',i:'save',disabled:!canSave})}${btn('Conferma e riporta nelle SIM','validate',{i:'check',disabled:!canSave})}</div></section>
+ <section class="panel budget"><h2>Budget per commessa</h2>${!data.config.configured||data.fee===null?'<p class="hint">Configura calendario e costo di segreteria prima della convalida.</p>':''}
+ <div class="table-wrap"><table class="table"><thead><tr><th>Cliente – Progetto</th><th>Contratto</th><th class="numeric">Corrispettivo</th><th class="numeric">Spazio pre-quindicina</th><th class="numeric">Caricato quindicina</th><th class="numeric">Nuovo totale</th><th class="numeric">Nuovo residuo</th></tr></thead><tbody id="budgets">${budgetRows()}</tbody></table></div></section>`;
+}
+function catalogueView() {
+ return `<section class="panel budget"><div class="toolbar"><h2>Progetti e assegnazioni</h2>${btn('Nuovo progetto','project-form',{i:'building'})}</div><div class="table-wrap"><table class="table"><thead><tr><th>Cliente – Progetto</th><th>Contratto</th><th>Risorse assegnate</th><th>Corrispettivo</th><th>Stato</th><th></th></tr></thead><tbody>
+ ${catalogue.projects.map(p=>`<tr><td><b>${esc(projectLabel(p))}</b></td><td>${esc(p.code)}</td><td>${esc(catalogue.people.filter(person=>p.resources.includes(person.id)).map(person=>person.name).join(', ')||'—')}</td>
+ <td>${euro(p.value)}</td><td>${statusBadge(p.closed?'Concluso':'Attivo',p.closed?'':'ok')}</td><td><button class="link" data-action="project-form" data-id="${p.id}">Modifica</button></td></tr>`).join('')}</tbody></table></div></section>
+ <section class="panel budget"><div class="toolbar"><h2>Risorse</h2>${btn('Nuova risorsa','person-form',{i:'user'})}</div><div class="table-wrap"><table class="table"><thead><tr><th>Nome</th><th>Tariffa oraria</th><th>Ore giornaliere</th><th>Target predefinito</th><th></th></tr></thead><tbody>
+ ${catalogue.people.map(p=>`<tr><td><b>${esc(p.name)}</b></td><td>${euro(p.rate)}</td><td>${num(p.daily)} h</td><td>${num(p.target)}%</td><td><button class="link" data-action="person-form" data-id="${p.id}">Modifica</button></td></tr>`).join('')}</tbody></table></div></section>`;
+}
+function settingsView() {
+ return `<div class="toolbar">${periodControl()}</div><section class="panel"><form id="calendar-form" class="form">
+ <h2>Festività ${data.year} ${statusBadge(data.config.configured?'CONFIGURATO':'DA CONFIGURARE',data.config.configured?'ok':'draft')}</h2>
+ <label>Festività e chiusure aziendali, una data per riga (AAAA-MM-GG)<textarea name="dates" placeholder="${data.year}-12-25">${esc(data.config.dates.join('\n'))}</textarea></label>
+ <label>Costo di segreteria orario (€) · anno fiscale ${data.fiscal}<input name="fee" type="number" min="0" max="10000" step=".01" required value="${data.fee??''}"></label>
+ <div class="actions"><button class="btn" type="submit">${icon('save')} Salva configurazione</button></div></form></section>`;
+}
+function modal(title,body,{i='',tone='',center=false,action=null,label='OK'}={}) {
+ dialogueAction=action;
+ if(dialog.open) dialog.close();
+ dialog.innerHTML=`<button type="button" class="ghost close" data-action="close" aria-label="Chiudi">${icon('close')}</button>
+ <div class="${center?'dialog-center':''}">${i?roundIcon(i,tone):''}<h2 id="dialog-title">${title}</h2>${body}
+ ${center?`<div class="actions">${action?btn('Annulla','close',{style:'neutral'}):''}${btn(label,action?'confirm':'close',{i:i==='send'&&action?'send':''})}</div>`:''}</div>`;
+ dialog.setAttribute('aria-labelledby','dialog-title');
+ dialog.showModal();
+}
+function projectForm(id) {
+ const p=catalogue.projects.find(p=>p.id===id);
+ modal(p?'Modifica progetto':'Nuovo progetto',`<form id="project-form" class="form" data-id="${p?.id||''}">
+ <div class="form-grid">
+ ${[['client','Cliente',p?.client],['name','Nome progetto',p?.name],['code','Contratto',p?.code],['user_code','Codice progetto',p?.user_code],['value','Corrispettivo (€)',p?.value,'number'],['prior','Caricato iniziale (€)',p?.prior??0,'number'],['realization','Realization (%)',p?.realization===undefined?100:canonical(p.realization*100),'number']].map(([name,label,value,type])=>`<label>${label}<input name="${name}" required type="${type||'text'}" value="${esc(value)}" ${type?'min="0" step=".01"':''}></label>`).join('')}
+ <label>Stato<select name="status"><option value="open">Attivo</option><option value="closed" ${p?.closed?'selected':''}>Concluso</option></select></label></div>
+ <fieldset><legend>Risorse assegnate</legend><div class="checks">${catalogue.people.map(person=>`<label><input type="checkbox" name="resources" value="${person.id}" ${p?.resources.includes(person.id)?'checked':''}> ${esc(person.name)}</label>`).join('')||'Aggiungi prima una risorsa.'}</div></fieldset>
+ <div class="actions"><button type="submit" class="btn">${icon('save')} Salva progetto</button></div></form>`);
+}
+function personForm(id) {
+ const p=catalogue.people.find(p=>p.id===id);
+ modal(p?'Modifica risorsa':'Nuova risorsa',`<form id="person-form" class="form" data-id="${p?.id||''}">
+ <label>Nome e cognome<input name="name" required value="${esc(p?.name)}"></label>
+ <div class="form-grid"><label>Nome utente<input name="username" autocomplete="off" required maxlength="120" value="${esc(p?.username)}"></label>
+ <label>${p?'Nuova password (facoltativa)':'Password iniziale'}<input name="password" type="password" autocomplete="new-password" minlength="12" maxlength="256" ${p?'':'required'}></label></div>
+ <div class="form-grid">
+ <label>Tariffa oraria (€)<input name="rate" type="number" min="0" step=".01" required value="${p?.rate??''}"></label>
+ <label>Ore lavorative giornaliere<input name="daily" type="number" min="0" max="24" step=".01" required value="${p?.daily??8}"></label>
+ <label>Target predefinito (%)<input name="target" type="number" min="0" max="100" step=".01" required value="${p?.target??50}"></label></div>
+ <div class="actions"><button type="submit" class="btn">${icon('save')} Salva risorsa</button></div></form>`);
+}
+function exportCSV() {
+ const clients=data.projects.filter(p=>p.client===clientFilter);
+ const lines=[['Quindicina','Risorsa','Ore attese','Ore inviate','Ore validate','Chargeability (%)','Target (%)']];
+ data.people.filter(p=>(!resourceFilter||resourceFilter===p.id)&&(!clientFilter||clients.some(project=>
+  [p.record.submitted,p.record.validated].some(item=>item?.projects[project.id]>0)))).forEach(p=>
+  lines.push([periodText(period),p.name,num(p.expected),p.record.submitted?num(sum(p.record.submitted)):'',
+   p.record.validated?num(sum(p.record.validated)):'',p.record.validated?num(ratio(p.record.validated,p.expected)):'',num(p.target)]));
+ const safe=value=>'"'+String(value).replace(/^[\s]*[=+\-@]/,v=>"'"+v).replaceAll('"','""')+'"';
+ const url=URL.createObjectURL(new Blob(['\uFEFF'+lines.map(row=>row.map(safe).join(';')).join('\r\n')],{type:'text/csv;charset=utf-8'}));
+ const link=document.createElement('a'); link.href=url; link.download=`allocate-${period}.csv`; link.click(); setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
+function go(next) {
+ page=next; accountOpen=false; clientFilter=''; resourceFilter=''; projectFilter=''; render();
+}
+const ops={
+ prev:()=>changePeriod(shift(period,-1)),next:()=>changePeriod(shift(period,1)),
+ account:()=>{accountOpen=!accountOpen;render();},logout:async()=>{await api('/api/logout',{}); location.reload();},
+ notifications:()=>modal('Notifiche',`<p class="hint">${data.actor.role==='manager'&&!data.config.configured?
+ 'Configura le festività dell’anno per abilitare la convalida.':data.actor.role==='resource'&&data.people[0]?.record.validated?
+ 'Le ore della quindicina selezionata sono state validate.':'Nessuna nuova notifica.'}</p>`),
+ 'tab-edit':()=>{selectedTab='edit';render();document.querySelector('#entry').scrollIntoView({block:'nearest'});},
+ 'tab-validated':()=>{selectedTab='validated';render();document.querySelector('#validated').scrollIntoView({block:'nearest'});},
+ 'add-row':()=>{rows.push({id:'',hours:0});render();document.querySelector(`[data-row="${rows.length-1}"]`).focus();},
+ 'remove-row':id=>{rows.splice(Number(id),1);render();},
+ clear:()=>modal('Svuotare la scheda?', '<p>Le ore e le note della bozza saranno cancellate.</p>',
+  {i:'trash',center:true,label:'Svuota',action:async()=>{if(await save('save',{item:blank()},'Scheda svuotata.'))dialog.close();}}),
+ save:()=>{if(rows.some(r=>!r.id)){message('Seleziona il progetto in ogni riga.');return;} return save('save',{item:editItem()},'Bozza salvata.');},
+ submit:()=>{
+  if(rows.some(r=>!r.id)){message('Seleziona il progetto in ogni riga.');return;}
+  const item=editItem(), delta=canonical(sum(item)-data.people[0].expected);
+  if(delta!==0) return modal('Impossibile inviare le ore',`<p>Lo scostamento rispetto alle ore attese deve essere pari a 0.</p><div class="error-block"><span>Scostamento attuale</span><b>${num(delta)} h</b></div>`,{i:'close',tone:'red',center:true});
+  modal('Sei sicuro di voler inviare<br>le ore al manager?','<p>Dopo l’invio non potrai più modificare i dati.</p>',
+   {i:'send',center:true,label:'Conferma invio',action:async()=>{if(await save('submit',{item},'Ore inviate al manager.'))dialog.close();}});
+ },
+ close:()=>dialog.close(),confirm:()=>dialogueAction?.(),
+ export:exportCSV,
+ matrix:()=>go('matrix'),
+ simulate:()=>save('simulate',{entries:editable()},'Bozza della simulazione salvata.'),
+ validate:()=>{
+  const entries=editable();
+  const bad=data.people.filter(p=>entries[p.id] && sum(entries[p.id])!==p.expected);
+  if(bad.length) return modal('Ore non in quadratura',`<p>${esc(bad.map(p=>p.name).join(', '))}</p><p>Allinea ogni totale alle ore attese.</p>`,{i:'info',tone:'amber',center:true});
+  if(!data.config.configured||data.fee===null) return modal('Configurazione mancante','<p>Configura calendario e costo di segreteria prima della convalida.</p>',{i:'info',tone:'amber',center:true});
+  modal('Convalidare le ore della quindicina?','<p>Le modifiche saranno visibili alle risorse. Le ore inviate resteranno disponibili per il confronto.</p>',
+   {i:'check',center:true,label:'Conferma convalida',action:async()=>{if(await save('validate',{entries},'Ore convalidate e riportate nelle SIM.'))dialog.close();}});
+ },
+ target:id=>{
+  const input=document.querySelector(`[data-target="${id}"]`);
+  if(!input.checkValidity()||!input.value){input.reportValidity();return;}
+  return save('target',{id,target:Number(input.value)},'Target salvato.');
+ },
+ comparison:id=>{
+  const p=data.people.find(p=>p.id===id), modified=p.record.validated||p.simulation;
+  modal(esc(p.name),`<div class="columns budget"><section><h3>Ore inviate · ${num(sum(p.record.submitted))} h</h3>${summaryRows(p.record.submitted)}</section>
+  <section><h3>${p.record.validated?'Ore validate':p.simulation?'Ore in simulazione':'Ore validate'} · ${modified?num(sum(modified))+' h':'—'}</h3>${summaryRows(modified)}</section></div>
+  ${p.record.submitted.note?`<p class="hint">Nota della risorsa · ${esc(p.record.submitted.note)}</p>`:''}`);
+ },
+ sort:key=>{sortDirection=key===sortKey?-sortDirection:1;sortKey=key;render();},
+ 'project-form':projectForm,'person-form':personForm
+};
+document.addEventListener('click',e=>{
+ const element=e.target.closest('button');
+ if(!element) return;
+ if(element.dataset.nav) go(element.dataset.nav);
+ else if(ops[element.dataset.action]) Promise.resolve().then(()=>ops[element.dataset.action](element.dataset.id)).catch(error=>message(error.message));
+});
+document.addEventListener('change',e=>{
+ const el=e.target;
+ if(el.dataset.row!==undefined){rows[Number(el.dataset.row)].id=el.value;render();return;}
+ switch(el.dataset.filter){
+  case 'period':changePeriod(el.value);return;
+  case 'resource':resourceFilter=el.value;break;
+  case 'client':clientFilter=el.value;projectFilter='';break;
+  case 'project':projectFilter=el.value;break;
+  case 'status':statusFilter=el.value;break;
+  default:return;
+ }
+ render();
+});
+document.addEventListener('input',e=>{
+ const el=e.target, v=Number(el.value)||0;
+ if(el.id==='search'){
+  search=el.value;
+  const temp=document.createElement('template');temp.innerHTML=projects();
+  document.querySelector('#project-results').innerHTML=temp.content.querySelector('#project-results').innerHTML;
+ }else if(el.id==='note'){
+  note=el.value; document.querySelector('#note-count').textContent=`${note.length} / 500`;
+ }else if(el.dataset.hours!==undefined||el.dataset.activity!==undefined){
+  if(el.dataset.hours!==undefined)rows[Number(el.dataset.hours)].hours=v;
+  else activity[Number(el.dataset.activity)]=v;
+  document.querySelector('#entry-stats').innerHTML=entryStats(data.people[0].expected);
+ }else if(el.dataset.person){
+  const item=matrix[el.dataset.person];
+  if(el.dataset.matrixProject!==undefined){
+   if(v)item.projects[el.dataset.matrixProject]=v;
+   else delete item.projects[el.dataset.matrixProject];
+   document.querySelector(`[data-project-total="${el.dataset.matrixProject}"]`).textContent=num(filteredHours(el.dataset.matrixProject))+' h';
+  }else item.activities[Number(el.dataset.matrixActivity)]=v;
+  document.querySelector('.matrix tfoot tr').innerHTML='<td colspan="2">Totale ore per risorsa (quindicina)</td>'+matrixSummary()+
+   `<td>${num(Object.values(matrix).reduce((a,item)=>a+sum(item),0))} h</td>`;
+  document.querySelector('#budgets').innerHTML=budgetRows();
+ }
+});
+document.addEventListener('submit',async e=>{
+ const form=e.target;
+ e.preventDefault();
+ const fd=new FormData(form);
+ if(form.id==='login-form'){
+  if(busy) return;
+  busy=true;
+  try{
+   data=await api('/api/session');
+   await api('/api/login',Object.fromEntries(fd));
+   await load();
+  }catch(error){message(error.message);}
+  finally{busy=false;}
+  return;
+ }
+ if(form.id==='calendar-form'){
+  await save('calendar',{dates:fd.get('dates').split(/\s+/).filter(Boolean),fee:Number(fd.get('fee'))},'Calendario e costo salvati.');
+  return;
+ }
+ if(busy) return;
+ busy=true;
+ try{
+  const model=Object.fromEntries(fd);
+  const kind=form.id==='project-form'?'projects':'people';
+  const numeric=kind==='projects'?['value','prior','realization']:['rate','daily','target'];
+  numeric.forEach(field=>model[field]=Number(model[field]));
+  if(kind==='projects'){model.resources=fd.getAll('resources');model.closed=model.status==='closed';}
+  catalogue=await api('/api/catalogue',{kind,rev:catalogue.rev||0,id:form.dataset.id||null,...model});
+  dialog.close();
+  await load(period,'catalogue');
+  message(kind==='projects'?'Progetto salvato.':'Risorsa salvata.');
+ }catch(error){message(error.message);}
+ finally{busy=false;}
+});
+load().catch(error=>{
+ if(error.status===401){
+  root.innerHTML=`<main class="login"><section class="panel login-panel"><h1>KPMG Allocate Tool</h1>
+  <form id="login-form" class="form"><label>Nome utente<input name="username" autocomplete="username" required maxlength="120"></label>
+  <label>Password<input name="password" type="password" autocomplete="current-password" required maxlength="256"></label>
+  <button type="submit" class="btn">Accedi</button></form></section></main>`;
+ }else{
+  root.innerHTML=`<main class="login"><h1>KPMG Allocate Tool</h1><p>${esc(error.message)}</p><button class="btn" id="retry">Riprova</button></main>`;
+  document.querySelector('#retry').addEventListener('click',()=>location.reload());
+ }
+ root.setAttribute('aria-busy','false');
+});
