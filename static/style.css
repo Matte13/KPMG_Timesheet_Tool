@@ -6,7 +6,30 @@
 @media(max-width:520px){.edit-row{grid-template-columns:15px minmax(0,1fr) 49px 65px 16px;gap:4px}.edit-row.activity{grid-template-columns:15px minmax(0,1fr) 65px 16px}.strip strong{font-size:21px}.read-row{grid-template-columns:15px minmax(0,1fr) 49px 65px}.hero p{max-width:100%}.eyebrow{max-width:65%}}
 .round.red{color:#a50810;background:#fae3e4}
 
-.login-panel{width:min(390px,92vw);text-align:left;padding:25px;background:rgba(248,251,255,.82);backdrop-filter:blur(10px)}.login-brand{display:grid;justify-items:center;gap:12px;margin-bottom:18px;text-align:center}.login-brand img{display:block}.login-panel h1{font-size:clamp(22px,6vw,27px);color:#00338d}.login-panel .btn{justify-self:end}
+.login-panel{
+  width:min(390px,92vw);
+  text-align:left;
+  padding:25px;
+  border:1px solid rgba(255,255,255,.62);
+  border-radius:24px;
+  background:rgba(242,248,255,.94);
+  box-shadow:0 20px 55px rgba(2,19,52,.35), inset 0 1px 0 rgba(255,255,255,.74);
+}
+@supports ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){
+  .login-panel{
+    background:linear-gradient(145deg,rgba(251,253,255,.69),rgba(226,240,255,.46));
+    -webkit-backdrop-filter:blur(22px) saturate(145%);
+    backdrop-filter:blur(22px) saturate(145%);
+  }
+}
+.login-panel .form input{
+  background:rgba(253,254,255,.83);
+  border-color:rgba(44,79,132,.34);
+}
+@media (prefers-reduced-transparency:reduce){
+  .login-panel{background:#f2f8ff;-webkit-backdrop-filter:none;backdrop-filter:none}
+}
+.login-brand{display:grid;justify-items:center;gap:12px;margin-bottom:18px;text-align:center}.login-brand img{display:block}.login-panel h1{font-size:clamp(22px,6vw,27px);color:#00338d}.login-panel .btn{justify-self:end}
 
 .timesheet-toolbar{justify-content:flex-end}
 .resource-list{display:grid;gap:22px}
