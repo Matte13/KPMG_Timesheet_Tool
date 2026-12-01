@@ -564,7 +564,7 @@ document.addEventListener('submit',async e=>{
 });
 load().catch(error=>{
  if(error.status===401){
-  root.innerHTML=`<main class="login"><section class="panel login-panel"><h1>KPMG Timesheet Tool</h1>
+  root.innerHTML=`<main class="login"><section class="panel login-panel"><header class="login-brand"><img src="/static/logo-blue.png" width="100" height="40" alt="KPMG"><h1>KPMG Timesheet Tool</h1></header>
   <form id="login-form" class="form"><label>Nome utente<input name="username" autocomplete="username" required maxlength="120"></label>
   <label>Password<input name="password" type="password" autocomplete="current-password" required maxlength="256"></label>
   <button type="submit" class="btn">Accedi</button></form></section>${appFooter(error.version)}</main>`;

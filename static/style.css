@@ -6,7 +6,7 @@
 @media(max-width:520px){.edit-row{grid-template-columns:15px minmax(0,1fr) 49px 65px 16px;gap:4px}.edit-row.activity{grid-template-columns:15px minmax(0,1fr) 65px 16px}.strip strong{font-size:21px}.read-row{grid-template-columns:15px minmax(0,1fr) 49px 65px}.hero p{max-width:100%}.eyebrow{max-width:65%}}
 .round.red{color:#a50810;background:#fae3e4}
 
-.login-panel{width:min(390px,92vw);text-align:left;padding:25px}.login-panel h1{font-size:27px;margin-bottom:16px}.login-panel .btn{justify-self:end}
+.login-panel{width:min(390px,92vw);text-align:left;padding:25px;background:rgba(248,251,255,.82);backdrop-filter:blur(10px)}.login-brand{display:grid;justify-items:center;gap:12px;margin-bottom:18px;text-align:center}.login-brand img{display:block}.login-panel h1{font-size:clamp(22px,6vw,27px)}.login-panel .btn{justify-self:end}
 
 .timesheet-toolbar{justify-content:flex-end}
 .resource-list{display:grid;gap:22px}
