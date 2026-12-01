@@ -40,3 +40,5 @@
 .calendar-selected li .ghost{padding:4px}
 .calendar-fee{max-width:420px}
 @media(max-width:900px){.calendar-editor{grid-template-columns:minmax(0,420px);gap:10px}}
+.login:has(#login-form){min-height:100vh;min-height:100dvh;padding:24px 12px;background:linear-gradient(125deg,#061c5170,#061b5050),url(header.webp) center center/cover no-repeat}
+.login .sidebar-footer{width:100%;margin:0;text-align:center;background:#061b50e8;color:#fff}

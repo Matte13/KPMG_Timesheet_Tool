@@ -51,7 +51,7 @@ let accountOpen=false, toastTimer, dialogueAction, busy=false;
 async function api(path, body) {
  const resp = await fetch(path, body===undefined ? undefined : {method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':data.csrf},body:JSON.stringify(body)});
  const payload = await resp.json().catch(()=>({error:'Risposta del server non disponibile.'}));
- if (!resp.ok) throw Object.assign(new Error(payload.error || 'Operazione non riuscita.'), {status:resp.status});
+ if (!resp.ok) throw Object.assign(new Error(payload.error || 'Operazione non riuscita.'), {status:resp.status,version:payload.version});
  return payload;
 }
 function message(text) {
@@ -118,19 +118,22 @@ const titles = {
  catalogue:['Anagrafica','Gestisci risorse, progetti e assegnazioni.'],
  settings:['Calendario lavorativo','Configura le festività annuali e il costo di segreteria per anno fiscale.']
 };
+function appFooter(version) {
+ return `<footer class="sidebar-footer">
+  <span>Version ${esc(version)}</span>
+  <span>© ${new Date().getFullYear()} KPMG</span>
+  <span>Developed with love by Cluster 1 Cyber &amp; Tech Risk</span>
+ </footer>`;
+}
 function render() {
  const manager=data.actor.role==='manager';
  const nav=manager ? [['hours','Ore Risorse','team'],['projects','Progetti','folder'],['matrix','Simulatore mese','chart'],['catalogue','Anagrafica','building'],['settings','Calendario','calendar']]
   : [['timesheet','Le mie ore','clock'],['projects','Progetti','folder']];
  const [title,subtitle]=titles[page];
  const views={timesheet,projects,hours:hoursView,matrix:matrixView,catalogue:catalogueView,settings:settingsView};
- root.innerHTML=`<aside class="sidebar"><div class="sidebar-inner"><div class="brand"><img src="/static/logo.png" alt="KPMG"><strong>KPMG Allocate Tool</strong></div>
+ root.innerHTML=`<aside class="sidebar"><div class="sidebar-inner"><div class="brand"><img src="/static/logo.png" alt="KPMG"><strong>KPMG Timesheet Tool</strong></div>
  <nav class="nav" aria-label="Navigazione principale">${nav.map(([key,label,i])=>`<button data-nav="${key}" ${page===key?'class="active" aria-current="page"':''}>${icon(i)}${label}</button>`).join('')}</nav>
- <footer class="sidebar-footer">
-  <span>Version ${esc(data.version)}</span>
-  <span>© ${new Date().getFullYear()} KPMG</span>
-  <span>Developed with love by Cluster 1</span>
- </footer></div></aside>
+ ${appFooter(data.version)}</div></aside>
  <main class="main"><header class="hero"><div class="eyebrow">GESTIONE RISORSE E ORE</div><h1>${esc(title || data.actor.name)}</h1><p>${subtitle}</p>
  <div class="account"><button data-action="notifications" class="bell" aria-label="Notifiche">${icon('bell')}</button><button data-action="account" aria-expanded="${accountOpen}" aria-label="Profilo"><span class="avatar">${esc(firstName())}</span>${icon('down')}</button>
  ${accountOpen?`<div class="account-menu"><b>${esc(data.actor.name)}</b><button data-action="logout">Esci</button></div>`:''}</div></header>
@@ -368,7 +371,7 @@ function exportCSV() {
    p.record.validated?num(sum(p.record.validated)):'',p.record.validated?num(ratio(p.record.validated,p.expected)):'',num(p.target)]));
  const safe=value=>'"'+String(value).replace(/^[\s]*[=+\-@]/,v=>"'"+v).replaceAll('"','""')+'"';
  const url=URL.createObjectURL(new Blob(['\uFEFF'+lines.map(row=>row.map(safe).join(';')).join('\r\n')],{type:'text/csv;charset=utf-8'}));
- const link=document.createElement('a'); link.href=url; link.download=`allocate-${period}.csv`; link.click(); setTimeout(()=>URL.revokeObjectURL(url),1000);
+ const link=document.createElement('a'); link.href=url; link.download=`timesheet-${period}.csv`; link.click(); setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
 function go(next) {
  page=next; accountOpen=false; clientFilter=''; resourceFilter=''; projectFilter=''; render();
@@ -501,12 +504,12 @@ document.addEventListener('submit',async e=>{
 });
 load().catch(error=>{
  if(error.status===401){
-  root.innerHTML=`<main class="login"><section class="panel login-panel"><h1>KPMG Allocate Tool</h1>
+  root.innerHTML=`<main class="login"><section class="panel login-panel"><h1>KPMG Timesheet Tool</h1>
   <form id="login-form" class="form"><label>Nome utente<input name="username" autocomplete="username" required maxlength="120"></label>
   <label>Password<input name="password" type="password" autocomplete="current-password" required maxlength="256"></label>
-  <button type="submit" class="btn">Accedi</button></form></section></main>`;
+  <button type="submit" class="btn">Accedi</button></form></section>${appFooter(error.version)}</main>`;
  }else{
-  root.innerHTML=`<main class="login"><h1>KPMG Allocate Tool</h1><p>${esc(error.message)}</p><button class="btn" id="retry">Riprova</button></main>`;
+  root.innerHTML=`<main class="login"><h1>KPMG Timesheet Tool</h1><p>${esc(error.message)}</p><button class="btn" id="retry">Riprova</button></main>`;
   document.querySelector('#retry').addEventListener('click',()=>location.reload());
  }
  root.setAttribute('aria-busy','false');

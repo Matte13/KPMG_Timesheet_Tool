@@ -16,7 +16,7 @@ from uuid import uuid4
 from flask import Flask, abort, jsonify, request, send_from_directory, session
 from werkzeug.security import check_password_hash, generate_password_hash
 
-VERSION = "1.1.1"
+VERSION = "1.2.0"
 ROOT = Path(__file__).parent
 DB = Path(os.getenv("ALLOCATE_DB", str(ROOT / "data" / "allocate.sqlite")))
 app = Flask(__name__)
@@ -90,7 +90,7 @@ def initial():
 def actor():
     identity = session.get("identity")
     if not identity:
-        abort(401, "Accedi con il tuo account Allocate.")
+        abort(401, "Accedi con il tuo account KPMG Timesheet Tool.")
     db = open_db()
     try:
         account = db.execute("SELECT password_hash,role,name FROM accounts WHERE oid=?",
@@ -101,7 +101,7 @@ def actor():
         identity.get("credential", ""), hashlib.sha256(account[0].encode()).hexdigest()
     ):
         session.clear()
-        abort(401, "Accedi con il tuo account Allocate.")
+        abort(401, "Accedi con il tuo account KPMG Timesheet Tool.")
     return identity["oid"], account[1], account[2]
 
 
@@ -180,7 +180,7 @@ def home():
 @app.errorhandler(503)
 def error(exc):
     if request.path.startswith("/api/"):
-        return jsonify(error=exc.description), exc.code
+        return jsonify(error=exc.description, version=VERSION), exc.code
     return exc
 
 
@@ -471,8 +471,18 @@ if __name__ == "__main__":
     admin = actions.add_parser("create-admin")
     admin.add_argument("username")
     admin.add_argument("--name", required=True)
+    workbook = actions.add_parser("import-excel")
+    workbook.add_argument("path", type=Path)
     args = cli.parse_args()
     if args.command == "create-admin":
         create_admin(args.username.strip().lower(), args.name)
+    elif args.command == "import-excel":
+        from import_workbook import import_workbook
+
+        try:
+            users, projects = import_workbook(args.path,open_db,get,put)
+        except (ValueError,OSError) as exc:
+            cli.exit(1,f"Importazione interrotta. {exc}\n")
+        print(f"Importazione completata. {users} nuove risorse, {projects} nuove commesse.")
     else:
         app.run(port=int(os.getenv("PORT", "8000")))

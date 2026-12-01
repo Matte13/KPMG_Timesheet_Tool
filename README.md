@@ -1,4 +1,4 @@
-# KPMG Allocate Tool
+# KPMG Timesheet Tool
 
 Applicazione per la compilazione e la convalida delle ore per quindicina. Le risorse compilano le schede sui progetti assegnati. Gli amministratori gestiscono progetti, assegnazioni e anagrafica, simulano gli impatti sul budget e convalidano le ore.
 
@@ -38,6 +38,19 @@ Creare l’amministratore una sola volta. Su macOS o Linux, dopo la configurazio
 4. In **Ore Risorse**, confrontare le ore inviate nella scheda a sinistra e quelle confermate nella scheda a destra. Ogni risorsa occupa una riga dedicata. Sugli schermi stretti le schede si dispongono una sotto l’altra.
 
 Le viste occupano l’intera finestra e il riquadro in basso a sinistra mostra la versione in esecuzione. I dati di test restano in `data/allocate.sqlite` tra i riavvii.
+
+### Importazione dell’anagrafica Excel
+
+Con il server locale fermo, usare il terminale del progetto. Sostituire il percorso con quello del file ricevuto.
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe app.py import-excel "C:\percorso\Commesse_2027.xlsx"
+```
+
+L’importazione usa il database configurato per l’app. Legge le risorse e le tariffe dalle intestazioni del report e dal foglio **Dati**, e importa i contratti con cliente finale, descrizione, corrispettivo, realization e caricato storico. Le ore positive nel report determinano le assegnazioni di partenza. I segnaposto TBD e la riga dei totali vengono ignorati. Le ore del file non diventano invii o convalide. Il costo di segreteria inizializza l’anno del report, mentre le festività si impostano in **Calendario**.
+
+Per le nuove risorse, il nome utente è formato da nome e cognome in minuscolo separati da punti. La password iniziale per i test è composta da nome e cognome come nel file, senza spazi o punteggiatura, seguiti da `2026`. Le risorse partono con 8 ore giornaliere e target 50%, modificabili in **Anagrafica**. Eseguire di nuovo l’importazione aggiunge solo nuove utenze e commesse, preservando eventuali modifiche e password esistenti. Prima di usare le utenze fuori dai test locali, sostituire le password iniziali con credenziali individuali robuste.
 
 ### Esecuzione su server
 
