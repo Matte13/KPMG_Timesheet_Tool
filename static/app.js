@@ -17,7 +17,6 @@ const paths = {
  target:'<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><path d="m12 12 8-8m-4 0h4v4"/>',
  export:'<path d="M12 2v13m-5-5 5 5 5-5M4 15v6h16v-6"/>',
  layers:'<path d="m12 3 9 5-9 5-9-5zM3 12l9 5 9-5M3 16l9 5 9-5"/>',
- grid:'<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M3 15h18M9 3v18M15 3v18"/>',
  search:'<circle cx="10" cy="10" r="6"/><path d="m15 15 6 6"/>',
  info:'<circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-9v1"/>',
  close:'<path d="m6 6 12 12M6 18 18 6"/>',
@@ -42,7 +41,7 @@ const root = document.querySelector('#app');
 const dialog = document.querySelector('#dialog');
 const toast = document.querySelector('#toast');
 const months = ['gennaio','febbraio','marzo','aprile','maggio','giugno','luglio','agosto','settembre','ottobre','novembre','dicembre'];
-let data, catalogue, page, period, rows=[], activity=[], note='', matrix={}, selectedTab='edit';
+let data, catalogue, page, period, rows=[], activity=[], note='', matrix={};
 let resourceFilter='', clientFilter='', projectFilter='', search='', statusFilter='', sortKey='client', sortDirection=1;
 let accountOpen=false, toastTimer, dialogueAction, busy=false;
 
@@ -108,20 +107,24 @@ function periodControl() {
 const titles = {
  timesheet:['','Inserisci le ore della quindicina e monitora le ore validate dal tuo manager.'],
  projects:['Progetti','I progetti a cui hai lavorato e il totale delle ore erogate.'],
- hours:['Ore Risorse','Panoramica delle ore validate per risorsa nel periodo selezionato.'],
- sim:['Le mie SIM','Panoramica delle SIM del tuo team e ore proposte dalle risorse.'],
- matrix:['Simulatore mese','Simula e modifica la distribuzione delle ore per progetto e risorsa, e poi riporta i dati nelle SIM.'],
+ hours:['Ore Risorse','Confronta le ore inviate e validate di ogni risorsa per la quindicina selezionata.'],
+ matrix:['Simulatore mese','Simula la distribuzione delle ore per progetto e risorsa, controlla il budget e convalida le ore.'],
  catalogue:['Anagrafica','Gestisci risorse, progetti e assegnazioni.'],
  settings:['Calendario lavorativo','Configura le festività annuali e il costo di segreteria per anno fiscale.']
 };
 function render() {
  const manager=data.actor.role==='manager';
- const nav=manager ? [['hours','Ore Risorse','team'],['sim','Le mie SIM','grid'],['projects','Progetti','folder'],['matrix','Simulatore mese','chart'],['catalogue','Anagrafica','building'],['settings','Calendario','calendar']]
+ const nav=manager ? [['hours','Ore Risorse','team'],['projects','Progetti','folder'],['matrix','Simulatore mese','chart'],['catalogue','Anagrafica','building'],['settings','Calendario','calendar']]
   : [['timesheet','Le mie ore','clock'],['projects','Progetti','folder']];
  const [title,subtitle]=titles[page];
- const views={timesheet,projects,hours:hoursView,sim:simView,matrix:matrixView,catalogue:catalogueView,settings:settingsView};
- root.innerHTML=`<aside class="sidebar"><div class="brand"><img src="/static/logo.png" alt="KPMG"><strong>KPMG Allocate Tool</strong></div>
- <nav class="nav" aria-label="Navigazione principale">${nav.map(([key,label,i])=>`<button data-nav="${key}" ${page===key?'class="active" aria-current="page"':''}>${icon(i)}${label}</button>`).join('')}</nav></aside>
+ const views={timesheet,projects,hours:hoursView,matrix:matrixView,catalogue:catalogueView,settings:settingsView};
+ root.innerHTML=`<aside class="sidebar"><div class="sidebar-inner"><div class="brand"><img src="/static/logo.png" alt="KPMG"><strong>KPMG Allocate Tool</strong></div>
+ <nav class="nav" aria-label="Navigazione principale">${nav.map(([key,label,i])=>`<button data-nav="${key}" ${page===key?'class="active" aria-current="page"':''}>${icon(i)}${label}</button>`).join('')}</nav>
+ <footer class="sidebar-footer">
+  <span>Version ${esc(data.version)}</span>
+  <span>© ${new Date().getFullYear()} KPMG</span>
+  <span>Developed with love by Cluster 1</span>
+ </footer></div></aside>
  <main class="main"><header class="hero"><div class="eyebrow">GESTIONE RISORSE E ORE</div><h1>${esc(title || data.actor.name)}</h1><p>${subtitle}</p>
  <div class="account"><button data-action="notifications" class="bell" aria-label="Notifiche">${icon('bell')}</button><button data-action="account" aria-expanded="${accountOpen}" aria-label="Profilo"><span class="avatar">${esc(firstName())}</span>${icon('down')}</button>
  ${accountOpen?`<div class="account-menu"><b>${esc(data.actor.name)}</b><button data-action="logout">Esci</button></div>`:''}</div></header>
@@ -135,8 +138,8 @@ function statusBadge(text, tone, i) {return `<span class="badge ${tone}">${i?ico
 function donut(value) {
  return value===null?'—':`<span class="donut" style="--pct:${Math.min(100,Math.max(0,value))}%"><span>${num(value)}%</span></span>`;
 }
-function validatedStrip(item, expected) {
- return `<div class="strip validated-strip"><div><strong>${item?`${num(sum(item))} h`:'—'}</strong><small>Ore validate</small></div>
+function hoursStrip(item, expected, label = 'Ore validate') {
+ return `<div class="strip validated-strip"><div><strong>${item?`${num(sum(item))} h`:'—'}</strong><small>${label}</small></div>
  <div>${donut(item?ratio(item,expected):null)}</div><div><b>Chargeability ${icon('info')}</b><br><small>Ore su progetti / attese (${num(expected,0)})</small></div></div>`;
 }
 function summaryRows(item,visibleProjects=data.projects, compact=false) {
@@ -158,9 +161,7 @@ function timesheet() {
  if(!p) return '<div class="panel empty">Nessuna scheda associata a questa risorsa.</div>';
  const submitted=p.record.submitted, validated=p.record.validated;
  const options=data.projects.filter(project=>!project.closed && project.resources.includes(p.id));
- return `<div class="toolbar"><div class="tabs" aria-label="Schede ore">
- <button class="${selectedTab==='edit'?'active':''}" data-action="tab-edit">${icon('pencil')} Inserimento ore</button>
- <button class="${selectedTab==='validated'?'active':''}" data-action="tab-validated">${icon('check')} Ore validate</button></div>${periodControl()}</div>
+ return `<div class="toolbar timesheet-toolbar">${periodControl()}</div>
  <div class="columns"><section class="panel" id="entry"><div class="panel-head">${roundIcon('pencil')}<div><h2>Inserimento ore</h2><p>Registra le ore per progetto/cliente e le attività non chargeable.</p></div>
  ${submitted?statusBadge('INVIATO','ok','check'):statusBadge('DRAFT','draft','save')}</div>
  <h3 class="section-head">${icon('building')} Ore su progetti (Chargeable) <span>${submitted?'':`<button class="link" data-action="add-row" ${rows.length>=options.length?'disabled':''}>＋ Aggiungi riga</button>`}</span></h3>
@@ -177,7 +178,7 @@ function timesheet() {
  <div class="actions"><span class="start">${btn('Svuota','clear',{style:'neutral',i:'trash',disabled:!!submitted})}</span>${btn('Salva bozza','save',{style:'outline',i:'save',disabled:!!submitted})}${btn('Invia al manager','submit',{i:'send',disabled:!!submitted})}</div></section>
  <section class="panel" id="validated"><div class="panel-head">${roundIcon(validated?'check':'clock',validated?'green':'amber')}<div><h2>Ore validate dal manager</h2><p>Ore approvate e consolidate per la quindicina.</p></div>
  ${validated?statusBadge('VALIDATO','ok','check'):statusBadge('Sola lettura','','lock')}</div>
- ${validatedStrip(validated,p.expected)}${summaryRows(validated)}${validated?`<p class="hint">Target ${num(p.target)}% · ${ratio(validated,p.expected)>=p.target?'Raggiunto':'Da verificare'}</p>`:''}</section></div>`;
+ ${hoursStrip(validated,p.expected)}${summaryRows(validated)}${validated?`<p class="hint">Target ${num(p.target)}% · ${ratio(validated,p.expected)>=p.target?'Raggiunto':'Da verificare'}</p>`:''}</section></div>`;
 }
 function projects() {
  const filtered=data.projects.filter(p=>[p.client,p.name,p.code,p.user_code].join(' ').toLowerCase().includes(search.toLowerCase()) &&
@@ -202,21 +203,26 @@ function hoursView() {
  return `<div class="toolbar">${periodControl()}<div class="filters">${select('Risorsa','resource',[['','Tutte le risorse'],...data.people.map(p=>[p.id,p.name])],resourceFilter,'user')}${select('Cliente','client',clientOptions(),clientFilter)}
  ${btn('Esporta','export',{style:'outline',i:'export'})}</div></div>
  <div class="metrics">${metric('Risorse del team',people.length,'team')}${metric('Ore totali (attese)',num(totalExpected,0)+' h','clock','amber')}${metric('Ore validate',num(validated.reduce((a,p)=>a+sum(p.record.validated),0),0)+' h','check','green')}${metric('Chargeability media',denominator?num(chargeable/denominator*100)+'%':'—','target')}</div>
- <div class="cards">${people.map(p=>`<section class="panel card"><div class="panel-head">${roundIcon('user')}<h2>${esc(p.name)}</h2>${p.record.validated?statusBadge('VALIDATO','ok','check'):p.record.submitted?statusBadge('INVIATO','draft','clock'):statusBadge('IN COMPILAZIONE','','clock')}</div>
- ${validatedStrip(p.record.validated,p.expected)}${summaryRows(p.record.validated,available,true)}
- <div class="inline-target"><label>Target <input type="number" data-target="${p.id}" aria-label="Target ${esc(p.name)}" min="0" max="100" step=".01" value="${p.target}" ${p.record.validated?'disabled':''}> %</label>
- ${p.record.validated?statusBadge(ratio(p.record.validated,p.expected)>=p.target?'Raggiunto':'Da verificare',ratio(p.record.validated,p.expected)>=p.target?'ok':'bad'):`<button class="link" data-action="target" data-id="${p.id}">Salva</button>`}</div></section>`).join('') || '<p class="empty">Nessuna risorsa corrispondente.</p>'}</div>
- <section class="panel compare"><h2>Confronto ore per risorsa</h2><div class="table-wrap"><table class="table"><thead><tr><th>Risorsa</th><th>Ore inviate</th><th>Ore validate</th><th>Scostamento</th><th>Dettaglio</th></tr></thead><tbody>
- ${people.map(p=>`<tr><td><b>${esc(p.name)}</b></td><td>${p.record.submitted?num(sum(p.record.submitted))+' h':'—'}</td><td>${p.record.validated?num(sum(p.record.validated))+' h':'—'}</td><td>${p.record.validated?num(sum(p.record.validated)-sum(p.record.submitted))+' h':'—'}</td><td><button class="link" data-action="comparison" data-id="${p.id}" ${p.record.submitted?'':'disabled'}>Confronta</button></td></tr>`).join('')}</tbody></table></div></section>`;
-}
-function simView() {
- const submitted=data.people.filter(p=>p.record.submitted);
- const total=submitted.reduce((a,p)=>a+sum(p.record.submitted),0);
- const expected=data.people.reduce((a,p)=>a+p.expected,0);
- return `<div class="toolbar">${periodControl()}</div>
- <div class="metrics">${metric('Risorse',data.people.length,'team')}${metric('Ore proposte totali',num(total,0)+' h','clock','amber')}${metric('Ore attese totali',num(expected,0)+' h','target')}${metric('Scostamento',num(total-expected,0)+' h','check',total===expected?'green':'')}</div>
- <section class="panel"><h2>SIM del tuo team</h2><div class="tiles">${data.people.map(p=>`<div class="person-tile">${roundIcon('user')}<div><h3>${esc(p.name)}</h3><strong>${p.record.submitted?num(sum(p.record.submitted),0)+' h':'—'}</strong></div></div>`).join('')}</div>
- <div class="actions">${btn('Riporta dati nel simulatore','matrix',{i:'grid',disabled:!submitted.length})}</div></section>`;
+ <div class="resource-list">${people.map(p=>{
+  const {submitted,validated}=p.record;
+  const targetReached=validated && ratio(validated,p.expected)>=p.target;
+  return `<article class="resource" aria-labelledby="resource-${p.id}">
+   <div class="resource-heading">${roundIcon('user')}<h2 id="resource-${p.id}">${esc(p.name)}</h2>
+   <div class="inline-target"><label>Target <input type="number" data-target="${p.id}" aria-label="Target ${esc(p.name)}" min="0" max="100" step=".01" value="${p.target}" ${validated?'disabled':''}> %</label>
+   ${validated?statusBadge(targetReached?'Raggiunto':'Da verificare',targetReached?'ok':'bad'):`<button class="link" data-action="target" data-id="${p.id}">Salva</button>`}</div></div>
+   <div class="resource-columns">
+    <section class="panel resource-box">
+     <div class="panel-head">${roundIcon('send')}<h3>Ore inviate dalla risorsa</h3>${submitted?statusBadge('INVIATO','ok','check'):statusBadge('IN COMPILAZIONE','','clock')}</div>
+     ${submitted?hoursStrip(submitted,p.expected,'Ore inviate')+summaryRows(submitted,available,true):'<p class="empty">Nessun invio per questa quindicina.</p>'}
+     ${submitted?.note?`<p class="resource-note"><strong>Nota della risorsa</strong> ${esc(submitted.note)}</p>`:''}
+    </section>
+    <section class="panel resource-box">
+     <div class="panel-head">${roundIcon('check',validated?'green':'amber')}<h3>Ore confermate dall’amministratore</h3>${validated?statusBadge('VALIDATO','ok','check'):statusBadge('IN ATTESA','','clock')}</div>
+     ${validated?hoursStrip(validated,p.expected)+summaryRows(validated,available,true):'<p class="empty">Nessuna convalida per questa quindicina.</p>'}
+    </section>
+   </div>
+  </article>`;
+ }).join('') || '<p class="empty">Nessuna risorsa corrispondente.</p>'}</div>`;
 }
 function simulatedProjects() {
  return data.projects.filter(p=>(!clientFilter||p.client===clientFilter)&&(!projectFilter||p.id===projectFilter));
@@ -260,7 +266,7 @@ function matrixView() {
  ${unfiltered?data.activities.map((name,i)=>`<tr><td>${icon(rowIcons[i])} ${name}</td><td>—</td>${data.people.map(p=>`<td>${matrix[p.id]&&!p.record.validated?`<input type="number" aria-label="${esc(p.name+' '+name)}" min="0" max="240" step=".01" data-matrix-activity="${i}" data-person="${p.id}" value="${matrix[p.id].activities[i]}">`:(matrix[p.id]?.activities[i]??'—')}</td>`).join('')}<td>—</td></tr>`).join(''):''}
  </tbody><tfoot><tr><td colspan="2">Totale ore per risorsa (quindicina)</td>${matrixSummary()}<td>${num(Object.values(matrix).reduce((a,item)=>a+sum(item),0))} h</td></tr></tfoot></table></div>
  <div class="actions"><span class="start"><small>${icon('info')} Il totale di ogni risorsa deve coincidere con le ore attese della quindicina.</small></span>
- ${btn('Salva bozza','simulate',{style:'outline',i:'save',disabled:!canSave})}${btn('Conferma e riporta nelle SIM','validate',{i:'check',disabled:!canSave})}</div></section>
+ ${btn('Salva bozza','simulate',{style:'outline',i:'save',disabled:!canSave})}${btn('Conferma e convalida','validate',{i:'check',disabled:!canSave})}</div></section>
  <section class="panel budget"><h2>Budget per commessa</h2>${!data.config.configured||data.fee===null?'<p class="hint">Configura calendario e costo di segreteria prima della convalida.</p>':''}
  <div class="table-wrap"><table class="table"><thead><tr><th>Cliente – Progetto</th><th>Contratto</th><th class="numeric">Corrispettivo</th><th class="numeric">Spazio pre-quindicina</th><th class="numeric">Caricato quindicina</th><th class="numeric">Nuovo totale</th><th class="numeric">Nuovo residuo</th></tr></thead><tbody id="budgets">${budgetRows()}</tbody></table></div></section>`;
 }
@@ -328,8 +334,6 @@ const ops={
  notifications:()=>modal('Notifiche',`<p class="hint">${data.actor.role==='manager'&&!data.config.configured?
  'Configura le festività dell’anno per abilitare la convalida.':data.actor.role==='resource'&&data.people[0]?.record.validated?
  'Le ore della quindicina selezionata sono state validate.':'Nessuna nuova notifica.'}</p>`),
- 'tab-edit':()=>{selectedTab='edit';render();document.querySelector('#entry').scrollIntoView({block:'nearest'});},
- 'tab-validated':()=>{selectedTab='validated';render();document.querySelector('#validated').scrollIntoView({block:'nearest'});},
  'add-row':()=>{rows.push({id:'',hours:0});render();document.querySelector(`[data-row="${rows.length-1}"]`).focus();},
  'remove-row':id=>{rows.splice(Number(id),1);render();},
  clear:()=>modal('Svuotare la scheda?', '<p>Le ore e le note della bozza saranno cancellate.</p>',
@@ -344,7 +348,6 @@ const ops={
  },
  close:()=>dialog.close(),confirm:()=>dialogueAction?.(),
  export:exportCSV,
- matrix:()=>go('matrix'),
  simulate:()=>save('simulate',{entries:editable()},'Bozza della simulazione salvata.'),
  validate:()=>{
   const entries=editable();
@@ -352,18 +355,12 @@ const ops={
   if(bad.length) return modal('Ore non in quadratura',`<p>${esc(bad.map(p=>p.name).join(', '))}</p><p>Allinea ogni totale alle ore attese.</p>`,{i:'info',tone:'amber',center:true});
   if(!data.config.configured||data.fee===null) return modal('Configurazione mancante','<p>Configura calendario e costo di segreteria prima della convalida.</p>',{i:'info',tone:'amber',center:true});
   modal('Convalidare le ore della quindicina?','<p>Le modifiche saranno visibili alle risorse. Le ore inviate resteranno disponibili per il confronto.</p>',
-   {i:'check',center:true,label:'Conferma convalida',action:async()=>{if(await save('validate',{entries},'Ore convalidate e riportate nelle SIM.'))dialog.close();}});
+   {i:'check',center:true,label:'Conferma convalida',action:async()=>{if(await save('validate',{entries},'Ore convalidate.'))dialog.close();}});
  },
  target:id=>{
   const input=document.querySelector(`[data-target="${id}"]`);
   if(!input.checkValidity()||!input.value){input.reportValidity();return;}
   return save('target',{id,target:Number(input.value)},'Target salvato.');
- },
- comparison:id=>{
-  const p=data.people.find(p=>p.id===id), modified=p.record.validated||p.simulation;
-  modal(esc(p.name),`<div class="columns budget"><section><h3>Ore inviate · ${num(sum(p.record.submitted))} h</h3>${summaryRows(p.record.submitted)}</section>
-  <section><h3>${p.record.validated?'Ore validate':p.simulation?'Ore in simulazione':'Ore validate'} · ${modified?num(sum(modified))+' h':'—'}</h3>${summaryRows(modified)}</section></div>
-  ${p.record.submitted.note?`<p class="hint">Nota della risorsa · ${esc(p.record.submitted.note)}</p>`:''}`);
  },
  sort:key=>{sortDirection=key===sortKey?-sortDirection:1;sortKey=key;render();},
  'project-form':projectForm,'person-form':personForm

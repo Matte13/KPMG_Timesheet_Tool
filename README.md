@@ -18,11 +18,26 @@ L’app parte con un’anagrafica vuota. L’amministratore crea i profili risor
 
 ### Avvio locale
 
-```sh
-ALLOCATE_HTTPS=0 .venv/bin/python app.py
+Su Windows, aprire la cartella del repository in Visual Studio o VS Code e usare il terminale PowerShell.
+
+```powershell
+py -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe app.py create-admin nome.utente --name "Nome Cognome"
+$env:ALLOCATE_HTTPS = "0"
+.\.venv\Scripts\python.exe app.py
 ```
 
-In PowerShell impostare `$env:ALLOCATE_HTTPS = "0"` prima dell’avvio. Aprire [l’app locale](http://127.0.0.1:8000).
+Creare l’amministratore una sola volta. Su macOS o Linux, dopo la configurazione usare `ALLOCATE_HTTPS=0 .venv/bin/python app.py`. Aprire [l’app locale](http://127.0.0.1:8000).
+
+### Flusso di test
+
+1. Accedere come amministratore. In **Anagrafica**, creare una risorsa con nome utente e password iniziale, creare un progetto e assegnarlo alla risorsa. Configurare festività e costo di segreteria in **Calendario**.
+2. Accedere con l’account della risorsa. In **Le mie ore**, compilare e inviare la scheda della quindicina. La scheda di inserimento e le ore validate dal manager sono visibili nella stessa pagina.
+3. Accedere di nuovo come amministratore e aprire **Simulatore mese**. Le ore inviate sono già disponibili per la quindicina selezionata. Modificare le ore, controllare il budget e premere **Conferma e convalida**.
+4. In **Ore Risorse**, confrontare le ore inviate nella scheda a sinistra e quelle confermate nella scheda a destra. Ogni risorsa occupa una riga dedicata. Sugli schermi stretti le schede si dispongono una sotto l’altra.
+
+Le viste occupano l’intera finestra e il riquadro in basso a sinistra mostra la versione in esecuzione. I dati di test restano in `data/allocate.sqlite` tra i riavvii.
 
 ### Esecuzione su server
 

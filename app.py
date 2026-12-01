@@ -16,6 +16,7 @@ from uuid import uuid4
 from flask import Flask, abort, jsonify, request, send_from_directory, session
 from werkzeug.security import check_password_hash, generate_password_hash
 
+VERSION = "1.1.0"
 ROOT = Path(__file__).parent
 DB = Path(os.getenv("ALLOCATE_DB", str(ROOT / "data" / "allocate.sqlite")))
 app = Flask(__name__)
@@ -425,7 +426,7 @@ def period_api():
                 record=state["records"].get(pid,{}),
                 simulation=state["drafts"].get(pid) if role == "manager" else None))
         token = session.setdefault("csrf", secrets.token_hex(32))
-        return jsonify(period=period, rev=state["rev"], actor=dict(name=people[0]["name"] if role == "resource" and people else name,role=role), csrf=token,
+        return jsonify(version=VERSION, period=period, rev=state["rev"], actor=dict(name=people[0]["name"] if role == "resource" and people else name,role=role), csrf=token,
                        people=output, projects=projects, activities=ACTIVITIES,
                        config=cal if role == "manager" else None,
                        fee=fee if role == "manager" else None, fiscal=fy, year=start.year)
