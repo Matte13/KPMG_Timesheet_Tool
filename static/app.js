@@ -134,9 +134,9 @@ function render() {
  root.innerHTML=`<aside class="sidebar"><div class="sidebar-inner"><div class="brand"><img src="/static/logo.png" alt="KPMG"><strong>KPMG Timesheet Tool</strong></div>
  <nav class="nav" aria-label="Navigazione principale">${nav.map(([key,label,i])=>`<button data-nav="${key}" ${page===key?'class="active" aria-current="page"':''}>${icon(i)}${label}</button>`).join('')}</nav>
  ${appFooter(data.version)}</div></aside>
- <main class="main"><header class="hero"><div class="eyebrow">GESTIONE RISORSE E ORE</div><h1>${esc(title || data.actor.name)}</h1><p>${subtitle}</p>
+ <main class="main"><header class="hero"><div class="eyebrow">GESTIONE RISORSE E ORE</div><h1>${esc(title || data.actor.name)}</h1><p>${manager&&page==='projects'?'Budget utilizzato e corrispettivo complessivo per progetto.':subtitle}</p>
  <div class="account"><button data-action="notifications" class="bell" aria-label="Notifiche">${icon('bell')}</button><button data-action="account" aria-expanded="${accountOpen}" aria-label="Profilo"><span class="avatar">${esc(firstName())}</span>${icon('down')}</button>
- ${accountOpen?`<div class="account-menu"><b>${esc(data.actor.name)}</b><button data-action="logout">Esci</button></div>`:''}</div></header>
+ ${accountOpen?`<div class="account-menu"><b>${esc(data.actor.name)}</b><button data-action="profile">Modifica credenziali</button><button data-action="logout">Esci</button></div>`:''}</div></header>
  <div class="content">${views[page]()}</div></main>`;
  root.setAttribute('aria-busy','false');
 }
@@ -189,14 +189,40 @@ function timesheet() {
  ${validated?statusBadge('VALIDATO','ok','check'):statusBadge('Sola lettura','','lock')}</div>
  ${hoursStrip(validated,p.expected)}${summaryRows(validated)}${validated?`<p class="hint">Target ${num(p.target)}% · ${ratio(validated,p.expected)>=p.target?'Raggiunto':'Da verificare'}</p>`:''}</section></div>`;
 }
+function budgetPercent(project) {
+ if(project.value>0) return project.budget_used/project.value*100;
+ return project.budget_used>0 ? Infinity : 0;
+}
+function projectBudget(project) {
+ const used=project.budget_used, total=project.value;
+ const exceeded=used>total;
+ const tone=exceeded?'over':project.closed?'complete':'active';
+ const status=exceeded?'Sforato':project.closed?'Concluso':'In corso';
+ const percent=budgetPercent(project);
+ const amount=`${euro(used)} / ${euro(total)}`;
+ return `<div class="project-budget ${tone}">
+  <div class="project-budget-label"><strong>${amount}</strong><span>${status}${total>0?` · ${num(percent)}%`:''}</span></div>
+  <progress max="100" value="${Math.min(percent,100)}" aria-label="Budget utilizzato di ${esc(project.name)}: ${amount}, ${status}"></progress>
+ </div>`;
+}
 function projects() {
- const filtered=data.projects.filter(p=>[p.client,p.name,p.code,p.user_code].join(' ').toLowerCase().includes(search.toLowerCase()) &&
- (!statusFilter || (p.closed?'closed':'open')===statusFilter)).sort((a,b)=>
- sortDirection*(sortKey==='hours'?a.hours-b.hours:sortKey==='closed'?Number(a.closed)-Number(b.closed):String(a[sortKey]||'').localeCompare(String(b[sortKey]||''),'it')));
- const table=`<table class="table"><thead><tr>${[['client','Cliente – Progetto'],[data.actor.role==='manager'?'code':'user_code','Codice'],['closed','Stato'],['hours','Ore totali erogate']].map(([key,label],i)=>`<th class="${i===3?'numeric':''}" aria-sort="${sortKey===key?(sortDirection===1?'ascending':'descending'):'none'}"><button class="ghost" data-action="sort" data-id="${key}">${label} ${icon('down')}</button></th>`).join('')}</tr></thead>
- <tbody>${filtered.map(p=>`<tr><td>${icon('building')} &nbsp; <strong>${esc(projectLabel(p))}</strong></td><td><span class="code">${esc(data.actor.role==='manager'?p.code:p.user_code)}</span></td><td>${statusBadge(p.closed?'● Concluso':'● Attivo',p.closed?'':'ok')}</td><td class="numeric"><b>${num(p.hours)} h</b></td></tr>`).join('')}</tbody></table>${filtered.length?'':'<p class="empty">Nessun progetto corrispondente.</p>'}`;
+ const manager=data.actor.role==='manager';
+ const usage=new Map(data.projects.map(p=>[p.id,p]));
+ const projects=manager?catalogue.projects.map(p=>usage.get(p.id)||{...p,budget_used:p.prior || 0}):data.projects;
+ const filtered=projects.filter(p=>[p.client,p.name,p.code,p.user_code].join(' ').toLowerCase().includes(search.toLowerCase()) &&
+ (!statusFilter || (p.closed?'closed':'open')===statusFilter)).sort((a,b)=>{
+  if(sortKey==='budget') {
+   const first=budgetPercent(a), second=budgetPercent(b);
+   return sortDirection*(first===second?0:first<second?-1:1);
+  }
+  return sortDirection*(sortKey==='hours'?a.hours-b.hours:sortKey==='closed'?Number(a.closed)-Number(b.closed):String(a[sortKey]||'').localeCompare(String(b[sortKey]||''),'it'));
+ });
+ const table=`<table class="table"><thead><tr>${[['client','Cliente – Progetto'],[data.actor.role==='manager'?'code':'user_code','Codice'],['closed','Stato'],(manager?['budget','Avanzamento budget']:['hours','Ore totali erogate'])].map(([key,label],i)=>`<th class="${i===3?'numeric':''}" aria-sort="${sortKey===key?(sortDirection===1?'ascending':'descending'):'none'}"><button class="ghost" data-action="sort" data-id="${key}">${label} ${icon('down')}</button></th>`).join('')}</tr></thead>
+ <tbody>${filtered.map(p=>`<tr><td>${icon('building')} &nbsp; <strong>${esc(projectLabel(p))}</strong></td><td><span class="code">${esc(data.actor.role==='manager'?p.code:p.user_code)}</span></td><td>${statusBadge(p.closed?'● Concluso':'● Attivo',p.closed?'':'ok')}</td><td class="numeric">${manager?projectBudget(p):`<b>${num(p.hours)} h</b>`}</td></tr>`).join('')}</tbody></table>${filtered.length?'':'<p class="empty">Nessun progetto corrispondente.</p>'}`;
  return `<section class="panel budget"><div class="toolbar"><label class="search">${icon('search')}<input id="search" type="search" aria-label="Cerca progetto" placeholder="Cerca progetto..." value="${esc(search)}"></label>
- ${select('Stato progetto','status',[['','Tutti i progetti'],['open','Attivi'],['closed','Conclusi']],statusFilter,'layers')}</div><div id="project-results" class="table-wrap">${table}</div></section>`;
+ <div class="filters">${manager?`<div class="project-status" role="group" aria-label="Stato progetto">
+ ${[['','Tutti'],['open','In corso'],['closed','Completati']].map(([value,label])=>`<button type="button" data-action="project-status" data-id="${value}" aria-pressed="${statusFilter===value}">${label}</button>`).join('')}
+ </div>${btn('Nuovo progetto','project-form',{i:'building'})}`:select('Stato progetto','status',[['','Tutti i progetti'],['open','Attivi'],['closed','Conclusi']],statusFilter,'layers')}</div></div><div id="project-results" class="table-wrap">${table}</div></section>`;
 }
 function metric(label, value, i,tone='',detail='') {
  return `<div class="metric">${roundIcon(i,tone)}<div><p>${label}</p><strong class="${tone==='green'?'positive':''}">${value}</strong>${detail?`<small>${detail}</small>`:''}</div></div>`;
@@ -341,6 +367,15 @@ function modal(title,body,{i='',tone='',center=false,action=null,label='OK'}={})
  dialog.setAttribute('aria-labelledby','dialog-title');
  dialog.showModal();
 }
+async function openProfile() {
+ const profile=await api('/api/profile');
+ modal('Modifica credenziali',`<form id="profile-form" class="form">
+ <label>Nome utente<input name="username" autocomplete="username" required maxlength="120" value="${esc(profile.username)}"></label>
+ <label>Password attuale<input name="current_password" type="password" autocomplete="current-password" required maxlength="256"></label>
+ <label>Nuova password (facoltativa)<input name="new_password" type="password" autocomplete="new-password" minlength="12" maxlength="256"></label>
+ <label>Conferma nuova password<input name="confirmation" type="password" autocomplete="new-password" maxlength="256"></label>
+ <div class="actions"><button type="submit" class="btn">${icon('save')} Salva credenziali</button></div></form>`);
+}
 function projectForm(id) {
  const p=catalogue.projects.find(p=>p.id===id);
  modal(p?'Modifica progetto':'Nuovo progetto',`<form id="project-form" class="form" data-id="${p?.id||''}">
@@ -388,6 +423,7 @@ const ops={
   refreshCalendar('[data-action="calendar-remove"]');
  },
  prev:()=>changePeriod(shift(period,-1)),next:()=>changePeriod(shift(period,1)),
+ profile:openProfile,
  account:()=>{accountOpen=!accountOpen;render();},logout:async()=>{await api('/api/logout',{}); location.reload();},
  notifications:()=>modal('Notifiche',`<p class="hint">${data.actor.role==='manager'&&!data.config.configured?
  'Configura le festività dell’anno per abilitare la convalida.':data.actor.role==='resource'&&data.people[0]?.record.validated?
@@ -419,6 +455,11 @@ const ops={
   const input=document.querySelector(`[data-target="${id}"]`);
   if(!input.checkValidity()||!input.value){input.reportValidity();return;}
   return save('target',{id,target:Number(input.value)},'Target salvato.');
+ },
+ 'project-status':status=>{
+  statusFilter=status;
+  render();
+  document.querySelector(`[data-action="project-status"][data-id="${status}"]`).focus();
  },
  sort:key=>{sortDirection=key===sortKey?-sortDirection:1;sortKey=key;render();},
  'project-form':projectForm,'person-form':personForm
@@ -483,6 +524,21 @@ document.addEventListener('submit',async e=>{
   finally{busy=false;}
   return;
  }
+ if(form.id==='profile-form'){
+  if(busy) return;
+  const {username,current_password,new_password,confirmation}=Object.fromEntries(fd);
+  if(new_password!==confirmation){message('Le nuove password non coincidono.');return;}
+  busy=true;
+  try{
+   await api('/api/profile',{username,current_password,new_password});
+   dialog.close();
+   accountOpen=false;
+   render();
+   message('Credenziali aggiornate.');
+  }catch(error){message(error.message);}
+  finally{busy=false;}
+  return;
+ }
  if(form.id==='calendar-form'){
   await save('calendar',{dates:[...calendarDates].sort(),fee:Number(fd.get('fee'))},'Calendario e costo salvati.');
   return;
@@ -497,7 +553,11 @@ document.addEventListener('submit',async e=>{
   if(kind==='projects'){model.resources=fd.getAll('resources');model.closed=model.status==='closed';}
   catalogue=await api('/api/catalogue',{kind,rev:catalogue.rev||0,id:form.dataset.id||null,...model});
   dialog.close();
-  await load(period,'catalogue');
+  if(page==='projects'){
+   search='';
+   statusFilter='';
+  }
+  await load(period,page);
   message(kind==='projects'?'Progetto salvato.':'Risorsa salvata.');
  }catch(error){message(error.message);}
  finally{busy=false;}

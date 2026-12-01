@@ -16,7 +16,7 @@ from uuid import uuid4
 from flask import Flask, abort, jsonify, request, send_from_directory, session
 from werkzeug.security import check_password_hash, generate_password_hash
 
-VERSION = "1.2.0"
+VERSION = "1.2.1"
 ROOT = Path(__file__).parent
 DB = Path(os.getenv("ALLOCATE_DB", str(ROOT / "data" / "allocate.sqlite")))
 app = Flask(__name__)
@@ -150,6 +150,7 @@ def cost(hours, rate, realization, secretarial):
 def project_usage(db, period, ids, visible):
     hours = dict.fromkeys(ids, 0)
     prior = dict.fromkeys(ids, 0)
+    confirmed = dict.fromkeys(ids, 0)
     saved = {key[7:]: json.loads(payload) for key, payload in
              db.execute("SELECT id,payload FROM records WHERE id LIKE 'period:%'")}
     for key, state in saved.items():
@@ -159,12 +160,13 @@ def project_usage(db, period, ids, visible):
             for pid, h in record.get("validated", {}).get("projects", {}).items():
                 if pid in hours:
                     hours[pid] += h
-        if key < period:
-            for snapshot in state["closed"].values():
-                for pid, spend in snapshot["costs"].items():
-                    if pid in prior:
+        for snapshot in state["closed"].values():
+            for pid, spend in snapshot["costs"].items():
+                if pid in confirmed:
+                    confirmed[pid] += spend
+                    if key < period:
                         prior[pid] += spend
-    return hours, prior
+    return hours, prior, confirmed
 
 
 @app.get("/")
@@ -195,6 +197,18 @@ def session_info():
     return jsonify(csrf=session.setdefault("csrf", secrets.token_hex(32)))
 
 
+def limit_attempts(db, key):
+    now = int(time.time())
+    db.execute("DELETE FROM login_attempts WHERE expires <= ?", (now,))
+    bucket = hashlib.sha256(key.encode()).hexdigest()
+    attempt = db.execute("SELECT count FROM login_attempts WHERE bucket=?", (bucket,)).fetchone()
+    if attempt and attempt[0] >= 15:
+        db.commit()
+        abort(429, "Troppi tentativi. Riprova fra 15 minuti.")
+    db.execute("""INSERT INTO login_attempts VALUES (?, 1, ?)
+                  ON CONFLICT(bucket) DO UPDATE SET count=count+1""", (bucket,now+900))
+
+
 @app.post("/api/login")
 def login():
     csrf()
@@ -208,15 +222,7 @@ def login():
     db = open_db()
     try:
         db.execute("BEGIN IMMEDIATE")
-        now = int(time.time())
-        db.execute("DELETE FROM login_attempts WHERE expires <= ?", (now,))
-        bucket = hashlib.sha256(f"{request.remote_addr}:{username}".encode()).hexdigest()
-        attempt = db.execute("SELECT count FROM login_attempts WHERE bucket=?", (bucket,)).fetchone()
-        if attempt and attempt[0] >= 15:
-            db.commit()
-            abort(429, "Troppi tentativi. Riprova fra 15 minuti.")
-        db.execute("""INSERT INTO login_attempts VALUES (?, 1, ?)
-                      ON CONFLICT(bucket) DO UPDATE SET count=count+1""", (bucket,now+900))
+        limit_attempts(db, f"login:{request.remote_addr}:{username}")
         account = db.execute(
             "SELECT password_hash,oid,role,name FROM accounts WHERE username=?", (username,)
         ).fetchone()
@@ -229,6 +235,64 @@ def login():
     session.permanent = True
     session["identity"] = {"oid": account[1], "credential": hashlib.sha256(account[0].encode()).hexdigest()}
     return jsonify(ok=True)
+
+
+@app.route("/api/profile", methods=["GET", "POST"])
+def profile():
+    oid, role, _ = actor()
+    db = open_db()
+    try:
+        if request.method == "POST":
+            csrf()
+            db.execute("BEGIN IMMEDIATE")
+        row = db.execute("SELECT username, password_hash FROM accounts WHERE oid=?", (oid,)).fetchone()
+        if not row or not secrets.compare_digest(
+            session["identity"]["credential"], hashlib.sha256(row[1].encode()).hexdigest()
+        ):
+            abort(401, "Sessione scaduta. Accedi di nuovo.")
+        username, password_hash = row
+        if request.method == "GET":
+            return jsonify(username=username)
+
+        body = request.get_json()
+        if not isinstance(body, dict):
+            abort(400, "Credenziali non valide.")
+        new_username = body.get("username")
+        current_password = body.get("current_password")
+        new_password = body.get("new_password", "")
+        if not isinstance(new_username, str):
+            abort(400, "Nome utente non valido.")
+        new_username = new_username.strip().lower()
+        if not re.fullmatch(r"[a-z0-9._@+-]{1,120}", new_username):
+            abort(400, "Nome utente non valido.")
+        if not isinstance(current_password, str) or not 1 <= len(current_password) <= 256:
+            abort(400, "Inserisci la password attuale.")
+        if not isinstance(new_password, str) or (new_password and not 12 <= len(new_password) <= 256):
+            abort(400, "La nuova password deve avere fra 12 e 256 caratteri.")
+
+        limit_attempts(db, f"profile:{oid}")
+        if not check_password_hash(password_hash, current_password):
+            db.commit()
+            abort(400, "La password attuale non è corretta.")
+        if db.execute("SELECT 1 FROM accounts WHERE username=? AND oid<>?", (new_username,oid)).fetchone():
+            abort(409, "Nome utente già in uso.")
+        if new_password:
+            password_hash = generate_password_hash(new_password)
+        db.execute("UPDATE accounts SET username=?, password_hash=? WHERE oid=?",
+                   (new_username,password_hash,oid))
+        if role == "resource" and new_username != username:
+            config = get(db,"catalogue",{"people":[],"projects":[]})
+            resource = next((p for p in config["people"] if p["oid"] == oid), None)
+            if resource:
+                resource.setdefault("import_username", username)
+                resource["username"] = new_username
+                config["rev"] = config.get("rev",0)+1
+                put(db,"catalogue",config)
+        db.commit()
+        session["identity"] = {"oid":oid,"credential":hashlib.sha256(password_hash.encode()).hexdigest()}
+        return jsonify(username=new_username)
+    finally:
+        db.close()
 
 
 @app.post("/api/logout")
@@ -408,11 +472,13 @@ def period_api():
             state["rev"] += 1
             put(db,f"period:{period}",state)
             db.commit()
-        usage, prior = project_usage(db,period,project_ids,visible)
+        usage, prior, confirmed = project_usage(db,period,project_ids,visible)
         for p in projects:
             p["hours"] = usage[p["id"]]
             if role == "manager":
-                p["prior"] = round(p.get("prior",0) + prior[p["id"]],2)
+                opening_balance = p.get("prior",0)
+                p["budget_used"] = round(opening_balance + confirmed[p["id"]],2)
+                p["prior"] = round(opening_balance + prior[p["id"]],2)
                 p["period_cost"] = sum(state["closed"][pid]["costs"].get(p["id"],0)
                                        for pid in state["closed"])
         output = []

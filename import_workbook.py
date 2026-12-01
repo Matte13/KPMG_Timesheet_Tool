@@ -82,6 +82,7 @@ def import_workbook(path, open_db, get, put):
         db.execute("BEGIN IMMEDIATE")
         config = get(db, "catalogue", {"people": [], "projects": []})
         existing_people = {p["username"].casefold():p for p in config["people"] if p.get("username")}
+        existing_people.update({p["import_username"]:p for p in config["people"] if p.get("import_username")})
         ids = {}
         new_users = new_projects = 0
         for username, person in people.items():
@@ -95,7 +96,7 @@ def import_workbook(path, open_db, get, put):
             password = "".join(char for char in person["name"] if char.isalnum()) + "2026"
             db.execute("INSERT INTO accounts VALUES (?,?,?,?,?)",
                        (username, generate_password_hash(password), identifier, "resource", person["name"]))
-            config["people"].append(dict(**person, id=identifier, oid=identifier, daily=8, target=50))
+            config["people"].append(dict(**person, id=identifier, oid=identifier, import_username=username, daily=8, target=50))
             ids[username] = identifier
             new_users += 1
         existing_codes = {p["code"].casefold() for p in config["projects"]}

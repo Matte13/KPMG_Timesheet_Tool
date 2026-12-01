@@ -39,6 +39,10 @@ Creare l’amministratore una sola volta. Su macOS o Linux, dopo la configurazio
 
 Le viste occupano l’intera finestra e il riquadro in basso a sinistra mostra la versione in esecuzione. I dati di test restano in `data/allocate.sqlite` tra i riavvii.
 
+### Modifica credenziali
+
+Dopo l’accesso, aprire il menu del profilo in alto a destra e scegliere **Modifica credenziali**. Confermare la password attuale. Per cambiare solo il nome utente, lasciare vuoti i campi della nuova password. Dopo un cambio di password, le altre sessioni dell’account devono accedere di nuovo.
+
 ### Importazione dell’anagrafica Excel
 
 Con il server locale fermo, usare il terminale del progetto. Sostituire il percorso con quello del file ricevuto.
@@ -55,6 +59,10 @@ Per le nuove risorse, il nome utente è formato da nome e cognome in minuscolo s
 ### Esecuzione su server
 
 Usare un server WSGI dietro HTTPS. Impostare `SESSION_SECRET` con un valore casuale segreto e persistente e lasciare attivi i cookie sicuri (configurazione predefinita). Il database SQLite deve risiedere su un disco persistente con backup, accessibile solo all’account del servizio. Usare la stessa variabile `ALLOCATE_DB` per il server e per il comando di creazione del primo amministratore. Il percorso predefinito è `data/allocate.sqlite`.
+
+### Avanzamento budget
+
+In **Progetti**, gli amministratori possono aprire **Nuovo progetto** per aggiungere una commessa e assegnarla alle risorse. Il selettore **Tutti / In corso / Completati** filtra la lista. Nella stessa vista vedono il caricato iniziale più i costi delle ore convalidate di tutte le quindicine, confrontati con il corrispettivo del progetto. La barra è gialla per i progetti attivi, verde per quelli conclusi entro budget e rossa per gli sforamenti, anche a progetto concluso. Le risorse vedono le proprie ore erogate.
 
 ## Regole operative
 

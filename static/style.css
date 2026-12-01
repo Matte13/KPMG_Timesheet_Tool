@@ -42,3 +42,17 @@
 @media(max-width:900px){.calendar-editor{grid-template-columns:minmax(0,420px);gap:10px}}
 .login:has(#login-form){min-height:100vh;min-height:100dvh;padding:24px 12px;background:linear-gradient(125deg,#061c5170,#061b5050),url(header.webp) center center/cover no-repeat}
 .login .sidebar-footer{width:100%;margin:0;text-align:center;background:#061b50e8;color:#fff}
+
+.project-budget{width:clamp(210px,24vw,365px);margin-left:auto;--fill:#e2af19;--status:#795600}
+.project-budget.complete{--fill:#128938;--status:#075d24}
+.project-budget.over{--fill:#c82938;--status:#a71924}
+.project-budget-label{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:12px}
+.project-budget-label span{color:var(--status);font-weight:700}
+.project-budget progress{appearance:none;display:block;width:100%;height:8px;border:0;border-radius:20px;overflow:hidden;background:#dce5f4;margin-top:5px}
+.project-budget progress::-webkit-progress-bar{background:#dce5f4}
+.project-budget progress::-webkit-progress-value{background:var(--fill);border-radius:20px}
+.project-budget progress::-moz-progress-bar{background:var(--fill);border-radius:20px}
+.project-status{display:inline-flex;align-items:center;gap:3px;padding:3px;border:1px solid #b9cdef;border-radius:9px;background:#f6f8fc}
+.project-status button{border:0;border-radius:6px;padding:7px 10px;background:transparent;font-size:13px;font-weight:700}
+.project-status button:hover{background:#e2ebfb}
+.project-status button[aria-pressed=true]{color:white;background:var(--blue)}
