@@ -63,7 +63,7 @@ def read_workbook(path):
                 raise ValueError(f"Commessa incompleta o duplicata alla riga {index}.")
             assigned = [username for col,username in columns.items()
                         if type(row[col]) in (int,float) and row[col] > 0]
-            projects[code.casefold()] = dict(client=final or direct,name=name,code=code,user_code=code,
+            projects[code.casefold()] = dict(client=final or direct,name=name,description=name,code=code,user_code=code,
                 value=amount(row[7], f"Corrispettivo alla riga {index}"),
                 prior=amount(0 if row[8] is None else row[8], f"Caricato alla riga {index}"),
                 realization=amount(row[6], f"Realization alla riga {index}", 1),
@@ -109,8 +109,8 @@ def import_workbook(path, open_db, get, put):
         if new_users or new_projects:
             config["rev"] = config.get("rev",0)+1
             put(db,"catalogue",config)
-        if fee is not None and get(db,f"fee:{year}") is None:
-            put(db,f"fee:{year}",fee)
+        if fee is not None and get(db,f"fiscal-fee:{year}",get(db,f"fee:{year}")) is None:
+            put(db,f"fiscal-fee:{year}",fee)
         db.commit()
         return new_users, new_projects
     finally:

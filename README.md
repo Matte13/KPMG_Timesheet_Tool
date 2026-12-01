@@ -54,7 +54,7 @@ Con il server locale fermo, usare il terminale del progetto. Sostituire il perco
 
 L’importazione usa il database configurato per l’app. Legge le risorse e le tariffe dalle intestazioni del report e dal foglio **Dati**, e importa i contratti con cliente finale, descrizione, corrispettivo, realization e caricato storico. Le ore positive nel report determinano le assegnazioni di partenza. I segnaposto TBD e la riga dei totali vengono ignorati. Le ore del file non diventano invii o convalide. Il costo di segreteria inizializza l’anno del report, mentre le festività si impostano in **Calendario**.
 
-Per le nuove risorse, il nome utente è formato da nome e cognome in minuscolo separati da punti. La password iniziale per i test è composta da nome e cognome come nel file, senza spazi o punteggiatura, seguiti da `2026`. Le risorse partono con 8 ore giornaliere e target 50%, modificabili in **Anagrafica**. Eseguire di nuovo l’importazione aggiunge solo nuove utenze e commesse, preservando eventuali modifiche e password esistenti. Prima di usare le utenze fuori dai test locali, sostituire le password iniziali con credenziali individuali robuste.
+Per le nuove risorse, il nome utente è formato da nome e cognome in minuscolo separati da punti. La password iniziale per i test è composta da nome e cognome come nel file, senza spazi o punteggiatura, seguiti da `2026`. Le risorse partono con 8 ore giornaliere e target 50%. Le ore giornaliere si modificano in **Anagrafica** e il target della quindicina in **Ore Risorse**. Eseguire di nuovo l’importazione aggiunge solo nuove utenze e commesse, preservando eventuali modifiche e password esistenti. Prima di usare le utenze fuori dai test locali, sostituire le password iniziali con credenziali individuali robuste.
 
 ### Esecuzione su server
 
@@ -66,7 +66,9 @@ In **Progetti**, gli amministratori possono aprire **Nuovo progetto** per aggiun
 
 ## Regole operative
 
-- Una quindicina va dal giorno 1 al 15 o dal giorno 16 a fine mese. Il sistema ricava le ore attese dal calendario e dalle ore giornaliere di ciascuna risorsa.
+- Una quindicina va dal giorno 1 al 15 o dal giorno 16 a fine mese. Il sistema ricava le ore attese dal calendario e dalle ore giornaliere di ciascuna risorsa. Le risorse consultano le quindicine passate in sola lettura. Gli amministratori possono convalidare gli invii pendenti anche dopo fine periodo.
 - La chargeability è la quota delle ore su commessa rispetto alle ore attese. Il sistema fissa target, ore attese e costo al momento della convalida.
-- Il costo di ciascuna riga è ore × (tariffa oraria × realization + costo orario di segreteria). Il caricato iniziale del contratto rappresenta il saldo anteriore allo storico gestito nell’app. L’anno fiscale coincide con l’anno solare.
+- Il costo di ciascuna riga è ore × (tariffa oraria × realization + costo orario di segreteria). Il caricato iniziale del contratto rappresenta il saldo anteriore allo storico gestito nell’app. L’anno fiscale va da ottobre a settembre e prende il nome dall’anno in cui termina. FY 2027 va da ottobre 2026 a settembre 2027.
+- Il simulatore distingue personale e segreteria e mostra totale caricato, nuovo totale e nuovo residuo. Ferie, permessi e malattia già inviate sono in sola lettura.
+- In **Anagrafica → Risorse**, il campo **Account amministratore collegato** abilita l’inserimento diretto delle proprie ore nel simulatore. È disponibile una sola risorsa collegata per amministratore.
 - La convalida richiede la quadratura delle ore e la configurazione annuale. Il simulatore segnala gli sforamenti economici e il sistema conserva separatamente le ore inviate e quelle convalidate.

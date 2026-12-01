@@ -16,7 +16,7 @@ from uuid import uuid4
 from flask import Flask, abort, jsonify, request, send_from_directory, session
 from werkzeug.security import check_password_hash, generate_password_hash
 
-VERSION = "1.2.2"
+VERSION = "1.3.0"
 ROOT = Path(__file__).parent
 DB = Path(os.getenv("ALLOCATE_DB", str(ROOT / "data" / "allocate.sqlite")))
 app = Flask(__name__)
@@ -27,7 +27,8 @@ app.config.update(SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Lax",
 
 INVALID_HASH = generate_password_hash(secrets.token_hex(24))
 
-ACTIVITIES = ["Ferie", "Permessi", "Malattia / Assenze", "Scarico", "Formazione", "Sviluppo"]
+ACTIVITIES = ["Ferie", "Permessi", "Malattia / Assenze", "Scarico", "Formazione", "Sviluppo", "Altri manager"]
+LOCKED_ACTIVITIES = 3
 
 
 
@@ -73,8 +74,8 @@ def annual(db, year):
     return get(db, f"calendar:{year}", {"dates": [], "configured": False})
 
 
-def fiscal_year(day, config):
-    return day.year - (day.month < config.get("fiscal_start", 1))
+def fiscal_year(day):
+    return day.year + (day.month >= 10)
 
 
 def expected(person, start, end, holidays):
@@ -131,11 +132,11 @@ def form(value, allowed, historic=()):
     activities = value.get("activities")
     note = value.get("note", "")
     if (not isinstance(projects, dict) or set(projects)-({p["id"] for p in allowed if not p["closed"]} | set(historic))
-            or not isinstance(activities, list) or len(activities) != len(ACTIVITIES)
+            or not isinstance(activities, list) or len(activities) not in (len(ACTIVITIES)-1, len(ACTIVITIES))
             or not isinstance(note, str) or len(note) > 500):
         abort(400, "Progetti, attività o nota non validi.")
     return dict(projects={k: number(v, 240) for k,v in projects.items()},
-                activities=[number(v,240) for v in activities], note=note)
+                activities=[number(v,240) for v in activities] + [0]*(len(ACTIVITIES)-len(activities)), note=note)
 
 
 def total(item):
@@ -147,13 +148,11 @@ def cost(hours, rate, realization, secretarial):
     return float((h*(r*f+s)).quantize(Decimal(".01"), rounding=ROUND_HALF_UP))
 
 
-def project_usage(db, period, ids, visible):
+def project_usage(saved_periods, period, ids, visible):
     hours = dict.fromkeys(ids, 0)
     prior = dict.fromkeys(ids, 0)
     confirmed = dict.fromkeys(ids, 0)
-    saved = {key[7:]: json.loads(payload) for key, payload in
-             db.execute("SELECT id,payload FROM records WHERE id LIKE 'period:%'")}
-    for key, state in saved.items():
+    for key, state in saved_periods.items():
         for person, record in state["records"].items():
             if person not in visible:
                 continue
@@ -330,9 +329,17 @@ def catalogue_api():
                 if not isinstance(value,str) or not value.strip() or len(value.strip()) > 160:
                     abort(400,"Compila tutti i campi di testo.")
                 return value.strip()
+            def optional_label(field, limit):
+                value = body.get(field, (existing or {}).get(field, ""))
+                if not isinstance(value, str) or len(value.strip()) > limit:
+                    abort(400, "Campo di testo non valido.")
+                return value.strip()
+
             if kind == "people":
                 row = dict(id=key,name=label("name"),rate=number(body.get("rate"),10000),
-                           daily=number(body.get("daily"),24),target=number(body.get("target"),100),
+                           daily=number(body.get("daily"),24),
+                           seniority=optional_label("seniority",80),
+                           target=existing["target"] if existing else number(body.get("target",50),100),
                            oid=existing["oid"] if existing else key)
                 username = label("username").lower()
                 if not re.fullmatch(r"[a-z0-9._@+-]{1,120}", username):
@@ -354,6 +361,15 @@ def catalogue_api():
                               password_hash=excluded.password_hash,name=excluded.name""",
                            (username, password_hash,row["oid"],"resource",row["name"]))
                 row["username"] = username
+                manager_oid = body.get("manager_oid", (existing or {}).get("manager_oid",""))
+                if not isinstance(manager_oid, str) or (manager_oid and not db.execute(
+                    "SELECT 1 FROM accounts WHERE oid=? AND role='manager'", (manager_oid,)
+                ).fetchone()):
+                    abort(400, "Seleziona un account amministratore valido.")
+                if manager_oid and any(p["id"] != key and p.get("manager_oid") == manager_oid
+                                       for p in config["people"]):
+                    abort(409, "L’amministratore è già collegato a un’altra risorsa.")
+                row["manager_oid"] = manager_oid
             else:
                 assigned = body.get("resources")
                 if not isinstance(assigned,list) or any(i not in {p["id"] for p in config["people"]} for i in assigned):
@@ -362,7 +378,7 @@ def catalogue_api():
                 if any(p["id"] != key and p["code"].casefold() == code.casefold() for p in config["projects"]):
                     abort(400,"Codice contratto già utilizzato.")
                 row = dict(id=key,client=label("client"),name=label("name"),code=code,
-                           user_code=label("user_code"),value=number(body.get("value"),1e10),
+                           user_code=label("user_code"),description=optional_label("description",1000),value=number(body.get("value"),1e10),
                            prior=number(body.get("prior"),1e10),
                            realization=number(body.get("realization"),100)/100,
                            closed=body.get("closed") is True,resources=sorted(set(assigned)))
@@ -373,7 +389,10 @@ def catalogue_api():
             config["rev"] = config.get("rev",0)+1
             put(db,"catalogue",config)
             db.commit()
-        return jsonify(config)
+        managers = [dict(oid=oid,name=name,username=username) for oid,name,username in db.execute(
+            "SELECT oid,name,username FROM accounts WHERE role='manager' ORDER BY name"
+        )]
+        return jsonify(**config, manager_accounts=managers)
     finally:
         db.close()
 
@@ -381,7 +400,8 @@ def catalogue_api():
 @app.route("/api/period", methods=["GET","POST"])
 def period_api():
     oid, role, name = actor()
-    period = request.args.get("p") or period_for(date.today())
+    today = date.today()
+    period = request.args.get("p") or period_for(today)
     start, end = bounds(period)
     db = open_db()
     try:
@@ -391,11 +411,14 @@ def period_api():
         config = get(db, "catalogue", {"people": [], "projects": []})
         people, _ = scope(config, oid, role)
         visible = {p["id"]: p for p in people}
+        past = end < today
+        own = next((p["id"] for p in people if p.get("manager_oid") == oid), None) if role == "manager" else None
         state = get(db, f"period:{period}") or initial()
         history = set()
-        states = [state] + [json.loads(row[0]) for row in db.execute(
-            "SELECT payload FROM records WHERE id LIKE 'period:%'")]
-        for saved in states:
+        saved_periods = {key[7:]:json.loads(payload) for key,payload in db.execute(
+            "SELECT id,payload FROM records WHERE id LIKE 'period:%'")}
+        saved_periods[period] = state
+        for saved in saved_periods.values():
             for pid in visible:
                 record = saved["records"].get(pid, {})
                 for key in ("submitted", "validated"):
@@ -403,8 +426,8 @@ def period_api():
         _, projects = scope(config, oid, role, history)
         project_ids = {p["id"] for p in projects}
         cal = annual(db, start.year)
-        fy = fiscal_year(start, config)
-        fee = get(db, f"fee:{fy}", None)
+        fy = fiscal_year(start)
+        fee = get(db, f"fiscal-fee:{fy}", get(db, f"fee:{fy}", get(db, f"fee:{start.year}")))
         def hours(person):
             return state["closed"].get(person["id"], {}).get(
                 "expected", expected(person, start, end, cal["dates"]))
@@ -416,6 +439,8 @@ def period_api():
             if action in ("save", "submit") and role == "resource" and len(people) == 1:
                 pid = people[0]["id"]
                 record = state["records"].setdefault(pid, {})
+                if past or "validated" in record or people[0].get("manager_oid"):
+                    abort(409, "Questa scheda è in sola lettura.")
                 if "submitted" in record:
                     abort(409, "Le ore sono già state inviate.")
                 item = form(body.get("item"), [p for p in projects if pid in p["resources"]])
@@ -430,28 +455,36 @@ def period_api():
                     abort(400, "Configura festività e costo di segreteria prima della convalida.")
                 for pid, value in entries.items():
                     record = state["records"].get(pid, {})
-                    if "submitted" not in record or pid in state["closed"]:
-                        abort(409, "Puoi revisionare soltanto le ore inviate e ancora aperte.")
-                    allowed = [p for p in config["projects"] if pid in p["resources"] or p["id"] in record["submitted"]["projects"]]
+                    submitted = record.get("submitted")
+                    direct = pid == own and not past and submitted is None
+                    if (submitted is None and not direct) or pid in state["closed"]:
+                        abort(409, "Puoi revisionare le ore inviate e inserire le tue ore nella quindicina in corso.")
+                    source = submitted or {"projects":{},"note":""}
+                    allowed = [p for p in config["projects"]
+                               if pid in p["resources"] or p["id"] in source["projects"]]
                     if not isinstance(value, dict):
                         abort(400, "Scheda ore non valida.")
-                    item = form({**value, "note":record["submitted"]["note"]}, allowed,
-                                record["submitted"]["projects"])
+                    item = form({**value, "note":source["note"]}, allowed,source["projects"])
+                    if submitted and item["activities"][:LOCKED_ACTIVITIES] != submitted["activities"][:LOCKED_ACTIVITIES]:
+                        abort(400, "Ferie, permessi e malattia non sono modificabili nel simulatore.")
                     if action == "simulate":
                         state["drafts"][pid] = item
                         continue
                     if total(item) != hours(visible[pid]):
                         abort(400, f"Ore non in quadratura per {visible[pid]['name']}.")
-                    record["validated"] = item
+                    state["records"].setdefault(pid,{})["validated"] = item
                     state["drafts"].pop(pid, None)
                     owned_costs = {p["id"]: cost(item["projects"][p["id"]],visible[pid]["rate"],
                                                  p["realization"],fee)
-                                   for p in allowed if p["id"] in item["projects"]}
+                                   for p in allowed if item["projects"].get(p["id"],0)}
+                    secretarial = {project_id: cost(item["projects"][project_id],0,0,fee)
+                                   for project_id in owned_costs}
                     state["closed"][pid] = dict(expected=hours(visible[pid]),
-                        target=state["targets"].get(pid,visible[pid]["target"]), costs=owned_costs)
+                        target=state["targets"].get(pid,visible[pid]["target"]), costs=owned_costs,
+                        secretarial=secretarial)
             elif action == "target" and role == "manager":
                 pid = body.get("id")
-                if pid not in visible or pid in state["closed"]:
+                if past or pid not in visible or pid in state["closed"]:
                     abort(400, "La risorsa o la quindicina non è modificabile.")
                 state["targets"][pid] = number(body.get("target"),100)
             elif action == "calendar" and role == "manager":
@@ -465,37 +498,45 @@ def period_api():
                     abort(400,"Le date devono appartenere all’anno selezionato.")
                 fee = number(body.get("fee"),10000)
                 put(db,f"calendar:{start.year}",dict(dates=sorted(set(dates)),configured=True))
-                put(db,f"fee:{fy}",fee)
+                put(db,f"fiscal-fee:{fy}",fee)
                 cal = annual(db,start.year)
             else:
                 abort(403, "Operazione non consentita.")
             state["rev"] += 1
             put(db,f"period:{period}",state)
             db.commit()
-        usage, prior, confirmed = project_usage(db,period,project_ids,visible)
+        usage, prior, confirmed = project_usage(saved_periods,period,project_ids,visible)
         for p in projects:
             p["hours"] = usage[p["id"]]
             if role == "manager":
                 opening_balance = p.get("prior",0)
                 p["budget_used"] = round(opening_balance + confirmed[p["id"]],2)
                 p["prior"] = round(opening_balance + prior[p["id"]],2)
-                p["period_cost"] = sum(state["closed"][pid]["costs"].get(p["id"],0)
-                                       for pid in state["closed"])
+                snapshots = state["closed"].values()
+                p["period_cost"] = sum(snapshot["costs"].get(p["id"],0) for snapshot in snapshots)
+                p["period_secretarial"] = sum(snapshot.get("secretarial",{}).get(p["id"],0)
+                                             for snapshot in snapshots)
+                p["legacy_secretarial"] = any(
+                    p["id"] in snapshot["costs"] and "secretarial" not in snapshot for snapshot in snapshots
+                )
         output = []
         for p in people:
             pid = p["id"]
             display = {k:p[k] for k in ("id","name")}
             if role == "manager":
-                display["rate"] = p["rate"]
+                display.update(rate=p["rate"], direct=bool(p.get("manager_oid")), self_entry=pid == own and not past)
             output.append(dict(**display, expected=hours(p),
                 target=state["closed"].get(pid,{}).get("target", state["targets"].get(pid,p["target"])),
                 record=state["records"].get(pid,{}),
-                simulation=state["drafts"].get(pid) if role == "manager" else None))
+                simulation=state["drafts"].get(pid) if role == "manager" and
+                (pid == own or "submitted" in state["records"].get(pid,{})) else None))
         token = session.setdefault("csrf", secrets.token_hex(32))
         return jsonify(version=VERSION, period=period, rev=state["rev"], actor=dict(name=people[0]["name"] if role == "resource" and people else name,role=role), csrf=token,
-                       people=output, projects=projects, activities=ACTIVITIES,
+                       people=output, projects=projects, activities=ACTIVITIES, past=past,
+                       resource_locked=role=="resource" and bool(people and people[0].get("manager_oid")),
                        config=cal if role == "manager" else None,
-                       fee=fee if role == "manager" else None, fiscal=fy, year=start.year)
+                       fee=fee if role == "manager" else None, fiscal=fy, year=start.year,
+                       fiscal_years=sorted({fy, fiscal_year(today), *(fiscal_year(bounds(key)[0]) for key in saved_periods)}))
     finally:
         db.close()
 
