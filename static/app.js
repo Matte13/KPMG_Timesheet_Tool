@@ -320,8 +320,10 @@ function budgetRows(){
 }
 function matrixSummary(){
  return data.people.map(p=>{
-  const entry=matrix[p.id], delta=entry?canonical(sum(entry)-p.expected):null;
-  return `<td class="${delta?'negative':''}" title="Attese ${num(p.expected)} h">${entry?`${num(sum(entry))} h ${delta===0?icon('check'):''}`:'—'}</td>`;
+  const entry=matrix[p.id];
+  if(!entry) return '<td>—</td>';
+  const total=sum(entry), matches=canonical(total-p.expected)===0;
+  return `<td class="${matches?'total-match':'total-mismatch'}" title="Attese ${num(p.expected)} h">${num(total)} h ${matches?icon('check'):''}</td>`;
  }).join('');
 }
 function matrixView() {
