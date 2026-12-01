@@ -32,7 +32,7 @@ Creare l’amministratore una sola volta. Su macOS o Linux, dopo la configurazio
 
 ### Flusso di test
 
-1. Accedere come amministratore. In **Anagrafica**, creare una risorsa con nome utente e password iniziale, creare un progetto e assegnarlo alla risorsa. Configurare festività e costo di segreteria in **Calendario**.
+1. Accedere come amministratore. In **Anagrafica**, creare una risorsa con nome utente e password iniziale, creare un progetto e assegnarlo alla risorsa. In **Calendario**, selezionare l’anno, scegliere i giorni di festività e chiusura nei diversi mesi, impostare il costo di segreteria e salvare.
 2. Accedere con l’account della risorsa. In **Le mie ore**, compilare e inviare la scheda della quindicina. La scheda di inserimento e le ore validate dal manager sono visibili nella stessa pagina.
 3. Accedere di nuovo come amministratore e aprire **Simulatore mese**. Le ore inviate sono già disponibili per la quindicina selezionata. Modificare le ore, controllare il budget e premere **Conferma e convalida**.
 4. In **Ore Risorse**, confrontare le ore inviate nella scheda a sinistra e quelle confermate nella scheda a destra. Ogni risorsa occupa una riga dedicata. Sugli schermi stretti le schede si dispongono una sotto l’altra.

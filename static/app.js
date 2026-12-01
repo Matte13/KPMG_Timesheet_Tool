@@ -43,6 +43,9 @@ const toast = document.querySelector('#toast');
 const months = ['gennaio','febbraio','marzo','aprile','maggio','giugno','luglio','agosto','settembre','ottobre','novembre','dicembre'];
 let data, catalogue, page, period, rows=[], activity=[], note='', matrix={};
 let resourceFilter='', clientFilter='', projectFilter='', search='', statusFilter='', sortKey='client', sortDirection=1;
+const calendarDayLabel = new Intl.DateTimeFormat('it-IT',{dateStyle:'long',timeZone:'UTC'});
+const calendarWeekdays = ['Lun','Mar','Mer','Gio','Ven','Sab','Dom'];
+let calendarMonth=0, calendarDates=new Set();
 let accountOpen=false, toastTimer, dialogueAction, busy=false;
 
 async function api(path, body) {
@@ -58,6 +61,7 @@ function message(text) {
 }
 function hydrate() {
  period=data.period;
+ calendarDates=new Set(data.config?.dates);
  const item=data.people[0]?.record.submitted || data.people[0]?.record.draft || blank();
  rows=Object.entries(item.projects).map(([id,hours])=>({id,hours}));
  activity=[...item.activities];
@@ -66,8 +70,10 @@ function hydrate() {
   [p.id,structuredClone(p.record.validated || p.simulation || p.record.submitted)]));
 }
 async function load(requested=period, nextPage=page) {
+ const previousYear=data?.year;
  data=await api('/api/period'+(requested?`?p=${requested}`:''));
  hydrate();
+ if(data.year!==previousYear) calendarMonth=Number(period.slice(5,7))-1;
  page=nextPage || (data.actor.role==='manager'?'hours':'timesheet');
  if (page==='catalogue' || data.actor.role==='manager') catalogue=await api('/api/catalogue');
  render();
@@ -277,11 +283,50 @@ function catalogueView() {
  <section class="panel budget"><div class="toolbar"><h2>Risorse</h2>${btn('Nuova risorsa','person-form',{i:'user'})}</div><div class="table-wrap"><table class="table"><thead><tr><th>Nome</th><th>Tariffa oraria</th><th>Ore giornaliere</th><th>Target predefinito</th><th></th></tr></thead><tbody>
  ${catalogue.people.map(p=>`<tr><td><b>${esc(p.name)}</b></td><td>${euro(p.rate)}</td><td>${num(p.daily)} h</td><td>${num(p.target)}%</td><td><button class="link" data-action="person-form" data-id="${p.id}">Modifica</button></td></tr>`).join('')}</tbody></table></div></section>`;
 }
+function calendarPicker() {
+ const year=data.year, month=calendarMonth;
+ const offset=(new Date(Date.UTC(year,month,1)).getUTCDay()+6)%7;
+ const count=new Date(Date.UTC(year,month+1,0)).getUTCDate();
+ const prefix=`${year}-${String(month+1).padStart(2,'0')}-`;
+ const days=Array.from({length:count},(_,i)=>{
+  const day=i+1, date=prefix+String(day).padStart(2,'0');
+  return `<button type="button" class="calendar-day" data-action="calendar-day" data-id="${date}"
+   aria-label="${calendarDayLabel.format(new Date(date))}" aria-pressed="${calendarDates.has(date)}">${day}</button>`;
+ });
+ const selected=[...calendarDates].sort();
+ return `<div class="calendar-picker">
+ <div class="calendar-month">
+  <button type="button" class="btn neutral" data-action="calendar-prev" aria-label="Mese precedente" ${month===0?'disabled':''}>${icon('left')}</button>
+  <select id="calendar-month" aria-label="Mese" data-filter="calendar-month">${months.map((label,i)=>`<option value="${i}" ${i===month?'selected':''}>${label}</option>`).join('')}</select>
+  <button type="button" class="btn neutral" data-action="calendar-next" aria-label="Mese successivo" ${month===11?'disabled':''}>${icon('right')}</button>
+ </div>
+ <div class="calendar-grid" role="group" aria-label="${months[month]} ${year}">
+  ${calendarWeekdays.map(day=>`<span class="calendar-weekday" aria-hidden="true">${day}</span>`).join('')}
+  ${'<span aria-hidden="true"></span>'.repeat(offset)}${days.join('')}
+ </div>
+ </div>
+ <section class="calendar-selected" aria-labelledby="selected-holidays">
+  <h3 id="selected-holidays">Giorni selezionati <span class="badge" aria-live="polite">${selected.length}</span></h3>
+  ${selected.length?`<ul>${selected.map(date=>{
+   const label=calendarDayLabel.format(new Date(date));
+   return `<li><span>${label}</span><button type="button" class="ghost" data-action="calendar-remove" data-id="${date}" aria-label="Rimuovi ${label}">${icon('close')}</button></li>`;
+  }).join('')}</ul>`:'<p class="hint">Nessun giorno selezionato.</p>'}
+ </section>`;
+}
+function refreshCalendar(focus) {
+ const editor=document.querySelector('#calendar-editor');
+ editor.innerHTML=calendarPicker();
+ (editor.querySelector(focus+':not(:disabled)') || editor.querySelector('#calendar-month')).focus();
+}
 function settingsView() {
- return `<div class="toolbar">${periodControl()}</div><section class="panel"><form id="calendar-form" class="form">
+ const lo=Math.max(2000,data.year-5), hi=Math.min(2099,data.year+5);
+ const years=Array.from({length:hi-lo+1},(_,i)=>[String(lo+i),String(lo+i)]);
+ return `<div class="toolbar">${select('Anno del calendario','calendar-year',years,String(data.year),'calendar')}</div>
+ <section class="panel"><form id="calendar-form" class="form">
  <h2>Festività ${data.year} ${statusBadge(data.config.configured?'CONFIGURATO':'DA CONFIGURARE',data.config.configured?'ok':'draft')}</h2>
- <label>Festività e chiusure aziendali, una data per riga (AAAA-MM-GG)<textarea name="dates" placeholder="${data.year}-12-25">${esc(data.config.dates.join('\n'))}</textarea></label>
- <label>Costo di segreteria orario (€) · anno fiscale ${data.fiscal}<input name="fee" type="number" min="0" max="10000" step=".01" required value="${data.fee??''}"></label>
+ <p class="calendar-help">Seleziona nel calendario i giorni di festività e le chiusure aziendali.</p>
+ <div id="calendar-editor" class="calendar-editor">${calendarPicker()}</div>
+ <label class="calendar-fee">Costo di segreteria orario (€) · anno fiscale ${data.fiscal}<input name="fee" type="number" min="0" max="10000" step=".01" required value="${data.fee??''}"></label>
  <div class="actions"><button class="btn" type="submit">${icon('save')} Salva configurazione</button></div></form></section>`;
 }
 function modal(title,body,{i='',tone='',center=false,action=null,label='OK'}={}) {
@@ -329,6 +374,16 @@ function go(next) {
  page=next; accountOpen=false; clientFilter=''; resourceFilter=''; projectFilter=''; render();
 }
 const ops={
+ 'calendar-prev':()=>{calendarMonth--;refreshCalendar('[data-action="calendar-prev"]');},
+ 'calendar-next':()=>{calendarMonth++;refreshCalendar('[data-action="calendar-next"]');},
+ 'calendar-day':date=>{
+  if(!calendarDates.delete(date)) calendarDates.add(date);
+  refreshCalendar(`[data-action="calendar-day"][data-id="${date}"]`);
+ },
+ 'calendar-remove':date=>{
+  calendarDates.delete(date);
+  refreshCalendar('[data-action="calendar-remove"]');
+ },
  prev:()=>changePeriod(shift(period,-1)),next:()=>changePeriod(shift(period,1)),
  account:()=>{accountOpen=!accountOpen;render();},logout:async()=>{await api('/api/logout',{}); location.reload();},
  notifications:()=>modal('Notifiche',`<p class="hint">${data.actor.role==='manager'&&!data.config.configured?
@@ -376,6 +431,8 @@ document.addEventListener('change',e=>{
  if(el.dataset.row!==undefined){rows[Number(el.dataset.row)].id=el.value;render();return;}
  switch(el.dataset.filter){
   case 'period':changePeriod(el.value);return;
+  case 'calendar-year':changePeriod(el.value+period.slice(4));return;
+  case 'calendar-month':calendarMonth=Number(el.value);refreshCalendar('#calendar-month');return;
   case 'resource':resourceFilter=el.value;break;
   case 'client':clientFilter=el.value;projectFilter='';break;
   case 'project':projectFilter=el.value;break;
@@ -424,7 +481,7 @@ document.addEventListener('submit',async e=>{
   return;
  }
  if(form.id==='calendar-form'){
-  await save('calendar',{dates:fd.get('dates').split(/\s+/).filter(Boolean),fee:Number(fd.get('fee'))},'Calendario e costo salvati.');
+  await save('calendar',{dates:[...calendarDates].sort(),fee:Number(fd.get('fee'))},'Calendario e costo salvati.');
   return;
  }
  if(busy) return;

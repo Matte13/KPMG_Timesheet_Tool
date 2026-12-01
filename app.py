@@ -16,7 +16,7 @@ from uuid import uuid4
 from flask import Flask, abort, jsonify, request, send_from_directory, session
 from werkzeug.security import check_password_hash, generate_password_hash
 
-VERSION = "1.1.0"
+VERSION = "1.1.1"
 ROOT = Path(__file__).parent
 DB = Path(os.getenv("ALLOCATE_DB", str(ROOT / "data" / "allocate.sqlite")))
 app = Flask(__name__)
