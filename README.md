@@ -64,6 +64,10 @@ Usare un server WSGI dietro HTTPS. Impostare `SESSION_SECRET` con un valore casu
 
 In **Progetti**, gli amministratori possono aprire **Nuovo progetto** per aggiungere una commessa e assegnarla alle risorse. Il selettore **Tutti / In corso / Completati** filtra la lista. Nella stessa vista vedono il caricato iniziale più i costi delle ore convalidate di tutte le quindicine, confrontati con il corrispettivo del progetto. La barra è gialla per i progetti attivi, verde per quelli conclusi entro budget e rossa per gli sforamenti, anche a progetto concluso. Le risorse vedono le proprie ore erogate.
 
+### Conclusione ed eliminazione
+
+In **Anagrafica**, aprire **Modifica** per la risorsa o il progetto. **Elimina** rimuove la voce dalle liste operative conservando le ore inviate e validate. Per una risorsa, rimuove anche le assegnazioni attive e revoca l’accesso. **Concludi** mantiene il progetto tra i completati e lo esclude dalla selezione di nuove ore. Le righe di bozza su commesse non più disponibili vanno sostituite o rimosse prima dell’invio.
+
 ## Regole operative
 
 - Una quindicina va dal giorno 1 al 15 o dal giorno 16 a fine mese. Il sistema ricava le ore attese dal calendario e dalle ore giornaliere di ciascuna risorsa. Le risorse consultano le quindicine passate in sola lettura. Gli amministratori possono convalidare gli invii pendenti anche dopo fine periodo.

@@ -114,3 +114,4 @@
 .details ul{margin:0;padding-left:16px}
 .details .project-budget{width:100%;margin:0}
 .resource-columns.direct-resource{grid-template-columns:1fr}
+.btn.danger{background:#b91c30;border-color:#b91c30;color:#fff}.btn.danger:hover{background:#9e1728;border-color:#9e1728}

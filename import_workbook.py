@@ -88,7 +88,8 @@ def import_workbook(path, open_db, get, put):
         for username, person in people.items():
             existing = existing_people.get(username)
             if existing:
-                ids[username] = existing["id"]
+                if not existing.get("archived"):
+                    ids[username] = existing["id"]
                 continue
             if db.execute("SELECT 1 FROM accounts WHERE username=?", (username,)).fetchone():
                 raise ValueError("Un nome utente del file è già utilizzato da un account separato.")
@@ -103,7 +104,7 @@ def import_workbook(path, open_db, get, put):
         for code, project in projects.items():
             if code in existing_codes:
                 continue
-            resources = [ids[username] for username in project["resources"]]
+            resources = [ids[username] for username in project["resources"] if username in ids]
             config["projects"].append(dict(project, id=uuid4().hex, resources=resources))
             new_projects += 1
         if new_users or new_projects:

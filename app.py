@@ -16,7 +16,7 @@ from uuid import uuid4
 from flask import Flask, abort, jsonify, request, send_from_directory, session
 from werkzeug.security import check_password_hash, generate_password_hash
 
-VERSION = "1.3.0"
+VERSION = "1.3.1"
 ROOT = Path(__file__).parent
 DB = Path(os.getenv("ALLOCATE_DB", str(ROOT / "data" / "allocate.sqlite")))
 app = Flask(__name__)
@@ -107,12 +107,12 @@ def actor():
 
 
 def scope(config, oid, role, historical=()):
-    people = [p for p in config["people"] if (oid == p["oid"] if role == "resource"
+    people = [p for p in config["people"] if (oid == p["oid"] and not p.get("archived") if role == "resource"
               else True)]
     ids = {p["id"] for p in people}
     projects = [p for p in config["projects"] if ids.intersection(p["resources"]) or p["id"] in historical]
     if role == "resource":
-        projects = [{k: p[k] for k in ("id", "client", "name", "code", "user_code", "resources", "closed")
+        projects = [{k: p[k] for k in ("id", "client", "name", "code", "user_code", "resources", "closed", "archived")
                      if k in p} for p in projects]
         for p in projects:
             p["resources"] = list(ids.intersection(p["resources"]))
@@ -319,7 +319,7 @@ def catalogue_api():
                 abort(400,"Anagrafica non valida.")
             key = body.get("id")
             existing = next((row for row in config[kind] if row["id"] == key), None)
-            if key and not existing:
+            if key and (not existing or existing.get("archived")):
                 abort(400,"Voce inesistente.")
             if body.get("rev") != config.get("rev",0):
                 abort(409,"Anagrafica aggiornata. Ricarica la pagina.")
@@ -372,7 +372,7 @@ def catalogue_api():
                 row["manager_oid"] = manager_oid
             else:
                 assigned = body.get("resources")
-                if not isinstance(assigned,list) or any(i not in {p["id"] for p in config["people"]} for i in assigned):
+                if not isinstance(assigned,list) or any(i not in {p["id"] for p in config["people"] if not p.get("archived")} for i in assigned):
                     abort(400,"Assegnazioni non valide.")
                 code = label("code")
                 if any(p["id"] != key and p["code"].casefold() == code.casefold() for p in config["projects"]):
@@ -397,6 +397,45 @@ def catalogue_api():
         db.close()
 
 
+@app.post("/api/catalogue/lifecycle")
+def catalogue_lifecycle():
+    _, role, _ = actor()
+    if role != "manager":
+        abort(403, "Operazione riservata all’amministratore.")
+    csrf()
+    body = request.get_json()
+    if not isinstance(body, dict):
+        abort(400, "Richiesta non valida.")
+    kind, action = body.get("kind"), body.get("action")
+    if kind not in ("people","projects") or not (
+        action == "delete" or (action == "conclude" and kind == "projects")
+    ):
+        abort(400, "Operazione non valida.")
+    db = open_db()
+    try:
+        db.execute("BEGIN IMMEDIATE")
+        config = get(db,"catalogue",{"people":[],"projects":[]})
+        if body.get("rev") != config.get("rev",0):
+            abort(409, "Anagrafica aggiornata. Ricarica la pagina.")
+        item = next((row for row in config[kind] if row["id"] == body.get("id")), None)
+        if item is None or item.get("archived"):
+            abort(400, "Voce inesistente.")
+        if kind == "projects":
+            item["closed"] = True
+        if action == "delete":
+            item["archived"] = True
+            if kind == "people":
+                db.execute("DELETE FROM accounts WHERE oid=? AND role='resource'", (item["oid"],))
+                for project in config["projects"]:
+                    project["resources"] = [pid for pid in project["resources"] if pid != item["id"]]
+        config["rev"] = config.get("rev",0)+1
+        put(db,"catalogue",config)
+        db.commit()
+        return jsonify(ok=True)
+    finally:
+        db.close()
+
+
 @app.route("/api/period", methods=["GET","POST"])
 def period_api():
     oid, role, name = actor()
@@ -412,7 +451,7 @@ def period_api():
         people, _ = scope(config, oid, role)
         visible = {p["id"]: p for p in people}
         past = end < today
-        own = next((p["id"] for p in people if p.get("manager_oid") == oid), None) if role == "manager" else None
+        own = next((p["id"] for p in people if not p.get("archived") and p.get("manager_oid") == oid), None) if role == "manager" else None
         state = get(db, f"period:{period}") or initial()
         history = set()
         saved_periods = {key[7:]:json.loads(payload) for key,payload in db.execute(
@@ -484,7 +523,7 @@ def period_api():
                         secretarial=secretarial)
             elif action == "target" and role == "manager":
                 pid = body.get("id")
-                if past or pid not in visible or pid in state["closed"]:
+                if past or pid not in visible or pid in state["closed"] or visible[pid].get("archived"):
                     abort(400, "La risorsa o la quindicina non è modificabile.")
                 state["targets"][pid] = number(body.get("target"),100)
             elif action == "calendar" and role == "manager":
@@ -522,9 +561,13 @@ def period_api():
         output = []
         for p in people:
             pid = p["id"]
+            record = state["records"].get(pid,{})
+            if p.get("archived") and not (record.get("submitted") or record.get("validated")):
+                continue
             display = {k:p[k] for k in ("id","name")}
             if role == "manager":
-                display.update(rate=p["rate"], direct=bool(p.get("manager_oid")), self_entry=pid == own and not past)
+                display.update(rate=p["rate"], direct=bool(p.get("manager_oid")),
+                               archived=bool(p.get("archived")), self_entry=pid == own and not past)
             output.append(dict(**display, expected=hours(p),
                 target=state["closed"].get(pid,{}).get("target", state["targets"].get(pid,p["target"])),
                 record=state["records"].get(pid,{}),
